@@ -161,18 +161,28 @@ The same worlds are in `worlds/` as Gazebo (Harmonic) SDF files. Open one with
 
 ## Event day checklist
 
-1. Bring your own Wi-Fi (a phone hotspot or a small router). Put the Pi, the laptop and
-   the customers' phones on it.
-2. Charge the battery fully. The app cannot read the battery, so watch the robot.
-3. Mark the start spot on the floor with tape. That spot becomes Home.
-4. Start the robot, open the team page, press **Start mapping + navigation**.
-5. Optional: drive one slow lap with the joystick so the map is clearer for customers.
-6. Note the team PIN printed in the terminal (random on first start, then kept; set
-   `DVX_TEAM_PIN` to choose one).
-7. Save a spot at each table (drive DVX beside it, type a name, "Save at robot"), print
-   the codes and tape them down.
-8. Show the QR code. Judges order on their own phones: scan the table code, or pick a spot.
-9. Keep a finger near **STOP**.
+For the DVX UGV: the Pi runs `real_robot.launch.py` (wheels, lidar, TF); one laptop runs
+SLAM, Nav2 and this app. Workspace on the laptop: `~/dvx_ugv_ws/src` holds
+`delivery-ugv` (branch `mbp-restructure`) and `dvx_delivery`. `scripts/event.sh` does the
+fiddly parts.
+
+1. **Wi-Fi.** The Pi joins the network it was flashed with by itself. Make that network:
+   either this laptop (`scripts/event.sh hotspot NAME PASSWORD`, no router needed) or a
+   phone hotspot with mobile data. Customers' phones join the same network.
+2. **Pi clock.** With no internet the Pi (no clock battery) may have the wrong time, and
+   then SLAM and Nav2 drop its data. `scripts/event.sh pi-time USER@PI` copies the
+   laptop's time over. A phone hotspot with data avoids this.
+3. **Robot.** Battery charged (the app cannot read it). Put the robot on a taped start
+   mark, always facing the same way: the map starts there, so saved spots stay valid
+   after a restart. On the Pi: `ros2 launch dvx_ugv_bringup real_robot.launch.py`.
+4. **Laptop.** `scripts/event.sh check` (lidar, wheels, TF arriving?), then
+   `scripts/event.sh start`. Same `ROS_DOMAIN_ID` as the Pi (default 0).
+5. Open `/team` (PIN in the terminal) and press **Start mapping + navigation**. Wait for
+   five green lights. Optional: one slow lap with the joystick for a cleaner map.
+6. **Spots.** Drive beside each table, type its name, **Save at robot**. If there is a
+   printer, **Print QR codes** and tape them down; if not, customers pick from the list.
+7. Show the customer QR code from the team page. Judges order on their own phones.
+8. Keep a finger near **STOP** (space bar works).
 
 ## Settings
 
@@ -196,6 +206,10 @@ Everything the app uses from ROS is the same on Humble, Jazzy and Lyrical:
 Humble and `TwistStamped` on Jazzy and later, is detected at run time. For another robot,
 set its topic and frame names and its launch command in a settings file. Nothing else
 should need to change.
+
+The robot's computer and the laptop should run the same ROS 2 version if possible. ROS 2
+does not promise that different versions talk to each other (a Humble laptop with a Jazzy
+Pi usually works for these topics, but test it with the real robot before the event).
 
 ## How it fits together
 

@@ -65,12 +65,31 @@ class App:
         return self._urls[1]
 
     def _find_urls(self):
+        """This computer's addresses that phones can reach: Wi-Fi first, then wired. Virtual
+        machine, container and VPN networks are left out (phones cannot reach them)."""
         ips = []
+        skip = ('lo', 'virbr', 'docker', 'br-', 'veth', 'tun', 'tap', 'wg', 'zt', 'tailscale')
         try:
-            out = subprocess.run(['hostname', '-I'], capture_output=True, text=True, timeout=2)
-            ips = [ip for ip in out.stdout.split() if ':' not in ip]
+            out = subprocess.run(['ip', '-4', '-o', 'addr', 'show'], capture_output=True,
+                                 text=True, timeout=2)
+            found = []
+            for line in out.stdout.splitlines():
+                parts = line.split()
+                if len(parts) < 4 or parts[2] != 'inet':
+                    continue
+                dev, ip = parts[1], parts[3].split('/')[0]
+                if dev.startswith(skip):
+                    continue
+                found.append((0 if dev.startswith('wl') else 1, ip))
+            ips = [ip for _, ip in sorted(found)]
         except Exception:
             pass
+        if not ips:
+            try:
+                out = subprocess.run(['hostname', '-I'], capture_output=True, text=True, timeout=2)
+                ips = [ip for ip in out.stdout.split() if ':' not in ip]
+            except Exception:
+                pass
         if not ips:
             try:
                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

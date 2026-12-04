@@ -4,3 +4,4 @@ stack:
   start: []
 navigation:
   speed_mps: 0.25
+maps_dir: ~/dvx_delivery_maps/practice   # practice spots never mix with the real event
