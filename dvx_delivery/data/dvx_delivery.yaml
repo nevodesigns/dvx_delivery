@@ -38,12 +38,16 @@ ros:
 
 navigation:
   speed_mps: 0.25            # for time estimates when Nav2 gives none (match Nav2's vx_max)
-  goal_clearance_m: 0.35     # how far from obstacles a goal must be
+  goal_clearance_m: 0.45     # how far from obstacles a goal must be (above Nav2's inflation)
+  explore_clearance_m: 0.6   # exploring: aim at seen open floor with this much room around it
+  detour_clearance_m: 0.32   # after getting stuck: own route keeps this far from obstacles (closes gaps between chair legs)
+  detour_lookahead_m: 2.0    # after getting stuck: waypoint this far along that route
   snap_radius_m: 1.5         # a pin on an obstacle moves to open floor within this distance
   edge_margin_m: 0.5         # when exploring, how far inside the map edge to aim
   close_enough_m: 1.2        # if the exact spot cannot be reached, within this counts as arrived
   replan_period_s: 2.0       # how often the target is re-checked as the map grows
   max_retries: 3
+  stuck_s: 20                # no 25 cm of progress for this long: back out and try another way
   timeout_s: 300
 
 teleop:
@@ -64,5 +68,6 @@ stack:
     - ros2 launch dvx_ugv_bringup slam_nav.launch.py rviz:=false
 
 sim:
+  world: nithub             # nithub (NitHub-like co-working floor, approximate) or hall
   speed_mps: 0.35
   lidar_range_m: 8.0

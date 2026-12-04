@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DVX Delivery table codes</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <style>
+    body { background: #fff; }
+    .sheet { max-width: 1000px; margin: 0 auto; padding: 20px; }
+    .tags { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-top: 16px; }
+    .tagcard { border: 2px dashed #c7cbd4; border-radius: 16px; padding: 16px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+    .tagcard img { width: 170px; height: 170px; display: block; margin: 8px auto; }
+    .tagcard .nm { font-size: 22px; font-weight: 800; letter-spacing: -.3px; }
+    .tagcard .how { font-size: 13px; color: #4b5563; }
+    .tagcard .brand { justify-content: center; font-size: 15px; }
+    .tagcard .brand .logo { width: 24px; height: 24px; font-size: 9px; border-radius: 7px; }
+    @media print { .noprint { display: none !important; } .sheet { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="noprint card stack" style="box-shadow:none;border:1px solid var(--line)">
+      <h3>Table codes</h3>
+      <div class="small muted">Print this page and tape each code on its table. A customer who scans a code with their phone camera opens DVX Delivery with that table already set as their delivery spot.</div>
+      <div class="small" id="base"></div>
+      <div class="row"><button class="btn" onclick="window.print()">Print</button><a class="btn light" href="/team">Back to team page</a></div>
+    </div>
+    <div class="tags" id="tags"></div>
+  </div>
+  <script src="/static/js/common.js"></script>
+  <script>
+  'use strict';
+  (async () => {
+    const pub = await api('/api/public');
+    const base = pub.app_url || (location.origin + '/');
+    document.getElementById('base').innerHTML = 'Codes open <b>' + esc(base) + '</b>. Phones must be on the same Wi-Fi as this computer.';
+    const spots = pub.spots || [];
+    document.getElementById('tags').innerHTML = spots.length ? spots.map(sp => {
+      const url = base + '#/spot/' + sp.id;
+      return `<div class="tagcard">
+        <div class="brand"><div class="logo">DVX</div><span>DVX <b>Delivery</b></span></div>
+        <img src="/api/qr.svg?text=${encodeURIComponent(url)}" alt="QR code for ${esc(sp.name)}">
+        <div class="nm">${esc(sp.name)}</div>
+        <div class="how">Scan with your camera to order.<br>DVX the robot delivers here.</div>
+      </div>`;
+    }).join('') : '<p class="muted">No spots yet. Add them on the team page first.</p>';
+  })();
+  </script>
+</body>
+</html>

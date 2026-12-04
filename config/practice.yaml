@@ -1,0 +1,6 @@
+# DVX Delivery settings for practice.launch.py (simulated robot + real SLAM + real Nav2).
+# SLAM and Nav2 are started by the launch file, so the "Start" button has nothing to run.
+stack:
+  start: []
+navigation:
+  speed_mps: 0.25

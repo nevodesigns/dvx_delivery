@@ -7,7 +7,7 @@ from dvx_delivery.gridmap import GridMap, UNKNOWN
 from dvx_delivery.navigator import Navigator
 
 NAV_CFG = {
-    'speed_mps': 1.5, 'goal_clearance_m': 0.35, 'snap_radius_m': 1.5, 'edge_margin_m': 0.5,
+    'speed_mps': 1.5, 'goal_clearance_m': 0.45, 'snap_radius_m': 1.5, 'edge_margin_m': 0.5,
     'close_enough_m': 1.2, 'replan_period_s': 1.0, 'max_retries': 3, 'timeout_s': 120,
 }
 
@@ -76,3 +76,14 @@ def test_cancel_stops_navigation():
         assert res.status == 'canceled'
     finally:
         sim.shutdown()
+
+
+def test_route_keeps_clear_of_chair_rows():
+    """The detour route must go around a block of chairs, not through the gaps between legs."""
+    from dvx_delivery import worlds
+    w, h, ox, oy, cells = worlds.rasterize(worlds.nithub(), res=0.05)
+    gm = GridMap(w, h, 0.05, ox, oy, bytes(cells))
+    path = gm.route((11.9, -4.3, 0.5), (16.5, -3.8), 0.32)   # a pose, with heading
+    assert path is not None
+    # chair block is x 12 .. 15.45, y -6 .. -1.55
+    assert not any(12.0 < x < 15.45 and -6.0 < y < -1.55 for x, y in path)

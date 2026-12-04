@@ -93,7 +93,20 @@ function render() {
   // orders
   document.getElementById('openSw').classList.toggle('on', s.open);
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === s.mode));
-  const key = JSON.stringify(s.orders.map(o => [o.id, o.status, o.note]));
+  // spots
+  const skey = JSON.stringify(s.spots);
+  if (skey !== T.spotsKey) {
+    T.spotsKey = skey;
+    document.getElementById('spotList').innerHTML = s.spots.length ? s.spots.map(sp => `
+      <div class="row between" style="padding:7px 0;border-bottom:1px solid var(--line)">
+        <span><b>${esc(sp.name)}</b> <span class="tiny muted">(${sp.x.toFixed(1)}, ${sp.y.toFixed(1)})</span></span>
+        <button class="btn light sm" data-delspot="${esc(sp.id)}">Delete</button>
+      </div>`).join('') : '<div class="tiny muted">No spots yet.</div>';
+    T.view.clearMarkers('spot:');
+    s.spots.forEach(sp => T.view.setMarker('spot:' + sp.id, { x: sp.x, y: sp.y, tag: sp.name }));
+  }
+
+  const key = JSON.stringify(s.orders.map(o => [o.id, o.status, o.note, !!T.goal]));
   if (key !== T.ordersKey) {
     T.ordersKey = key;
     const list = s.orders.filter(o => ['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(o.status))
@@ -102,10 +115,11 @@ function render() {
       <div class="order-row">
         <div class="row between"><span class="id">${esc(o.id)}</span><span class="pill ${statusCls(o.status)}">${esc(o.status_text)}</span></div>
         <div class="small" style="margin-top:6px"><b>${esc(o.name)}</b> &middot; ${esc(o.store_name)} &middot; ${money(o.total)} &middot; code <b>${esc(o.code)}</b></div>
-        <div class="tiny muted">${o.items.map(i => i.qty + ' x ' + esc(i.name)).join(', ')} &middot; to (${o.target.x.toFixed(1)}, ${o.target.y.toFixed(1)}) &middot; ${esc(o.mode)}${o.note ? ' &middot; ' + esc(o.note) : ''}</div>
+        <div class="tiny muted">${o.items.map(i => i.qty + ' x ' + esc(i.name)).join(', ')} &middot; to ${o.target.label ? '<b>' + esc(o.target.label) + '</b> ' : ''}(${o.target.x.toFixed(1)}, ${o.target.y.toFixed(1)}) &middot; ${esc(o.mode)}${o.note ? ' &middot; ' + esc(o.note) : ''}</div>
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
           ${o.status === 'at_store' ? `<button class="btn green sm" data-act="loaded" data-id="${esc(o.id)}">Loaded, send</button>` : ''}
           ${o.status === 'arrived' ? `<button class="btn green sm" data-act="complete" data-id="${esc(o.id)}">Mark delivered</button>` : ''}
+          ${['queued', 'delivering', 'arrived'].includes(o.status) && T.goal ? `<button class="btn sm" data-act="retarget" data-id="${esc(o.id)}">Send to tapped point</button>` : ''}
           ${['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(o.status) ? `<button class="btn light sm" data-act="cancel" data-id="${esc(o.id)}">Cancel</button>` : ''}
         </div>
       </div>`).join('') : '<div class="muted small" style="margin-top:12px">No orders yet.</div>';
@@ -224,7 +238,7 @@ function startApp() {
     onTap: (x, y) => {
       T.goal = { x, y };
       document.getElementById('goBox').classList.remove('hidden');
-      document.getElementById('goText').textContent = `Test goal (${x.toFixed(1)}, ${y.toFixed(1)})`;
+      document.getElementById('goText').textContent = `Picked (${x.toFixed(1)}, ${y.toFixed(1)})`;
       render();
     },
   });
@@ -251,11 +265,28 @@ function startApp() {
   document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => act('mode', { mode: b.dataset.mode }));
   document.getElementById('orders').addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
-    if (b) act(b.dataset.act, { id: b.dataset.id });
+    if (!b) return;
+    if (b.dataset.act === 'retarget') {
+      if (!T.goal) return toast('Tap the map first', true);
+      act('retarget', { id: b.dataset.id, x: T.goal.x, y: T.goal.y });
+    } else act(b.dataset.act, { id: b.dataset.id });
   });
   // Space bar = STOP / RESUME
   window.addEventListener('keydown', e => {
     if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); document.getElementById('stopBtn').click(); }
+  });
+  document.getElementById('spotHere').onclick = () => {
+    act('spot_add', { name: document.getElementById('spotName').value });
+    document.getElementById('spotName').value = '';
+  };
+  document.getElementById('spotTap').onclick = () => {
+    if (!T.goal) return toast('Tap the map where the spot is first', true);
+    act('spot_add', { name: document.getElementById('spotName').value, x: T.goal.x, y: T.goal.y });
+    document.getElementById('spotName').value = '';
+  };
+  document.getElementById('spotList').addEventListener('click', e => {
+    const b = e.target.closest('[data-delspot]');
+    if (b) act('spot_delete', { id: b.dataset.delspot });
   });
   setupJoystick();
   refresh();

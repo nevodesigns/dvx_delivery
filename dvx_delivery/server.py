@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config as config_mod
 from .orders import Orders
+from .spots import Spots
 from .stack import Stack
 
 
@@ -47,6 +48,7 @@ class App:
             self.driver = RosDriver(cfg['ros'], log=self.log)
         self.orders = Orders(self.driver, cfg, self.stores, self.log)
         self.stack = Stack(cfg['stack'], self.log)
+        self.spots = Spots(os.path.join(cfg['maps_dir'], 'spots.json'), self.log)
         self.port = cfg['http']['port']
         self.log('DVX Delivery started with the %s robot' % backend)
 
@@ -56,6 +58,13 @@ class App:
         print(line, flush=True)
 
     def urls(self):
+        now = time.time()
+        if getattr(self, '_urls', None) and now - self._urls[0] < 15:
+            return self._urls[1]
+        self._urls = (now, self._find_urls())
+        return self._urls[1]
+
+    def _find_urls(self):
         ips = []
         try:
             out = subprocess.run(['hostname', '-I'], capture_output=True, text=True, timeout=2)
@@ -100,6 +109,8 @@ class App:
             'queue_length': snap['queue_length'],
             'home': snap['home'],
             'store': snap['store'],
+            'spots': self.spots.list(),
+            'app_url': self.urls()[0],
         }
 
     def team_state(self):
@@ -112,6 +123,7 @@ class App:
         st['urls'] = self.urls()
         st['teleop'] = self.cfg['teleop']
         st['teleop_allowed'] = self.orders.teleop_allowed()
+        st['spots'] = self.spots.list()
         return st
 
     def team_action(self, action, body):
@@ -161,6 +173,22 @@ class App:
             os.makedirs(d, exist_ok=True)
             path = os.path.join(d, time.strftime('map_%Y%m%d_%H%M%S'))
             return self.driver.save_map(path)
+        if action == 'spot_add':
+            if body.get('x') is not None and body.get('y') is not None:
+                x, y = float(body['x']), float(body['y'])
+            else:
+                p = self.driver.pose()
+                if p is None:
+                    return False, 'Robot position unknown'
+                x, y = p[0], p[1]
+            spot = self.spots.add(body.get('name'), x, y)
+            return True, 'Saved "%s"' % spot['name']
+        if action == 'spot_delete':
+            self.spots.delete(body.get('id'))
+            return True, 'Spot deleted'
+        if action == 'retarget':
+            o.retarget(body.get('id'), float(body['x']), float(body['y']))
+            return True, 'New destination set'
         if action == 'complete':
             o.complete(body.get('id'))
             return True, 'Completed'
@@ -276,7 +304,11 @@ def make_handler(app):
                     if self._team_ok():
                         self._json(app.team_state())
                     return
-                if p == '/api/team/qr.svg':
+                if p == '/spots/print':
+                    return self._static('spots.html')
+                if p == '/api/spots':
+                    return self._json(app.spots.list())
+                if p == '/api/qr.svg' or p == '/api/team/qr.svg':
                     text = parse_qs(url.query).get('text', [''])[0][:300]
                     svg = qr_svg(text) if text else None
                     if svg is None:

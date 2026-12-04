@@ -88,6 +88,19 @@
       </div>
 
       <div class="card">
+        <div class="row between"><h3 style="margin:0">Spots (table codes)</h3><a class="btn light sm" href="/spots/print" target="_blank">Print QR codes</a></div>
+        <p class="small muted" style="margin:8px 0 10px">Name the places people sit. Drive DVX next to a table and save it, or tap the map first. Print the codes and tape one on each table: customers scan it and DVX knows exactly where to go.</p>
+        <div class="row">
+          <input class="field grow" id="spotName" placeholder="e.g. Judges' table" maxlength="40">
+        </div>
+        <div class="grid2" style="margin-top:8px">
+          <button class="btn" id="spotHere">Save at robot</button>
+          <button class="btn light" id="spotTap">Save at tapped point</button>
+        </div>
+        <div id="spotList" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
         <h3>Customer link</h3>
         <div class="small muted">Phones must be on the same Wi-Fi as this computer.</div>
         <div class="row" style="align-items:flex-start;margin-top:10px">

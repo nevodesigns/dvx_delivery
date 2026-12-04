@@ -9,43 +9,11 @@ import math
 import threading
 import time
 
+from . import worlds
 from .gridmap import GridMap, UNKNOWN
 
-RES = 0.1          # metres per cell
+RES = worlds.RES
 ROBOT_RADIUS = 0.2
-
-
-def _hall():
-    """A 16 m x 11 m hall with tables, pillars and a side room. Returns (w, h, ox, oy, cells)."""
-    w, h = 160, 110
-    ox, oy = -3.0, -5.5
-    cells = bytearray(w * h)
-
-    def box(x0, y0, x1, y1):
-        i0, j0 = int((x0 - ox) / RES), int((y0 - oy) / RES)
-        i1, j1 = int((x1 - ox) / RES), int((y1 - oy) / RES)
-        for j in range(max(0, j0), min(h, j1 + 1)):
-            for i in range(max(0, i0), min(w, i1 + 1)):
-                cells[j * w + i] = 100
-
-    # outer walls
-    box(-3.0, -5.5, 13.0, -5.4)
-    box(-3.0, 5.4, 13.0, 5.5)
-    box(-3.0, -5.5, -2.9, 5.5)
-    box(12.9, -5.5, 13.0, 5.5)
-    # side room on the right with a doorway
-    box(8.5, 1.0, 8.6, 5.5)
-    box(8.5, 1.0, 10.5, 1.1)
-    box(11.5, 1.0, 13.0, 1.1)
-    # tables (rows where judges sit) and pillars
-    for tx in (1.5, 4.5):
-        for ty in (-3.5, 2.5):
-            box(tx, ty, tx + 1.6, ty + 0.8)
-    box(7.0, -2.0, 7.3, -1.7)
-    box(7.0, 3.5, 7.3, 3.8)
-    box(10.5, -4.0, 12.0, -2.5)   # stage
-    box(10.0, 3.0, 11.2, 3.6)     # desk in the side room
-    return w, h, ox, oy, cells
 
 
 class SimDriver:
@@ -54,10 +22,11 @@ class SimDriver:
         self.log = log
         self.speed = float(cfg.get('speed_mps', 0.35))
         self.lidar_range = float(cfg.get('lidar_range_m', 8.0))
-        self.w, self.h, self.ox, self.oy, self.truth = _hall()
+        self.world = worlds.get(cfg.get('world', 'hall'))
+        self.w, self.h, self.ox, self.oy, self.truth = worlds.rasterize(self.world)
         self.known = bytearray([UNKNOWN]) * (self.w * self.h)
         self.lock = threading.RLock()
-        self.x, self.y, self.yaw = 0.0, 0.0, 0.0
+        self.x, self.y, self.yaw = self.world['start']
         self._map = None
         self._map_version = 0
         self._dirty = True
@@ -317,7 +286,7 @@ class SimDriver:
         return {
             'backend': 'sim',
             'checks': [
-                {'name': 'Simulated robot', 'ok': True, 'detail': 'no ROS needed'},
+                {'name': 'Simulated robot', 'ok': True, 'detail': '%s world, no ROS' % self.world['name']},
                 {'name': 'Lidar', 'ok': True, 'detail': 'simulated, %.0f m' % self.lidar_range},
                 {'name': 'Map', 'ok': self._map is not None, 'detail': 'grows as it drives'},
                 {'name': 'Navigation', 'ok': True, 'detail': 'simulated planner'},

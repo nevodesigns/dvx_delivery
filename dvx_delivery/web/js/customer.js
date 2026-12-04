@@ -39,6 +39,32 @@ function setQty(storeId, itemId, qty) {
   saveCart();
 }
 
+function showSpots(view) {
+  if (!view) return;
+  view.clearMarkers('spot:');
+  ((S.pub && S.pub.spots) || []).forEach(sp => view.setMarker('spot:' + sp.id, { x: sp.x, y: sp.y, tag: sp.name }));
+}
+
+function locLabel() {
+  return S.loc && S.loc.label ? S.loc.label : 'Pinned on DVX\'s map';
+}
+
+/* A table code was scanned: #/spot/<id> */
+async function useSpot(id) {
+  try {
+    const spots = await api('/api/spots');
+    const sp = spots.find(x => x.id === id);
+    if (!sp) throw new Error('That table code is not set up any more');
+    S.loc = { x: sp.x, y: sp.y, label: sp.name, spot: sp.id };
+    saveLoc();
+    toast('Delivering to ' + sp.name);
+    location.replace(cartCount() ? '#/checkout' : '#/');
+  } catch (e) {
+    toast(e.message, true);
+    location.replace('#/');
+  }
+}
+
 function dropView() {
   if (S.view) { S.view.destroy(); S.view = null; }
 }
@@ -80,6 +106,7 @@ function renderHome() {
       <div class="tags"><span>${fee} delivery</span><span>Live tracking</span><span>Open 24/7</span></div>
       <div class="bot">${BOT_SVG}</div>
     </div>
+    ${S.loc ? `<div class="hint ok" style="margin-top:14px"><span>&#128205;</span><span class="grow">Delivering to <b>${esc(locLabel())}</b></span><a href="#/locate" class="small">Change</a></div>` : ''}
     <div class="search">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input class="field" id="q" placeholder="Search food, drinks, pharmacy..." value="${esc(S.search)}" autocomplete="off">
@@ -198,10 +225,10 @@ function renderCheckout() {
       ${S.loc ? `
         <div class="loc-preview map-wrap" id="locPreview"></div>
         <div class="row between" style="margin-top:10px">
-          <div class="small muted">Pinned on DVX's map${mins ? ` &middot; about ${mins} min away` : ''}</div>
+          <div class="small"><b>${esc(locLabel())}</b><span class="muted">${mins ? ` &middot; about ${mins} min away` : ''}</span></div>
           <a href="#/locate" class="btn ghost sm">Change</a>
         </div>`
-      : `<p class="muted small" style="margin-top:0">Show DVX where you are. You will see the robot's live map: tap the spot where you are sitting or standing.</p>
+      : `<p class="muted small" style="margin-top:0">Easiest: scan the DVX code on your table with your phone camera. Or pick your spot from a list or on DVX's live map.</p>
          <a href="#/locate" class="btn block big">&#128205; Set my location</a>`}
     </div>
 
@@ -252,6 +279,7 @@ function renderCheckout() {
     S.view.setPin({ x: S.loc.x, y: S.loc.y, label: 'You' });
     MapData.onChange(m => S.view && S.view.setMap(m));
     if (S.pub) S.view.setRobot(S.pub.robot.pose);
+    showSpots(S.view);
   }
 
   document.getElementById('place').onclick = async (e) => {
@@ -262,7 +290,7 @@ function renderCheckout() {
         store_id: st.id,
         items: lines.map(l => ({ id: l.id, qty: l.qty })),
         name: S.name,
-        target: { x: S.loc.x, y: S.loc.y },
+        target: { x: S.loc.x, y: S.loc.y, label: S.loc.label || '' },
       });
       S.orderId = res.order.id;
       S.order = res.order;
@@ -279,7 +307,8 @@ function renderCheckout() {
 
 /* ---------------------------------------------------------------- locate */
 function renderLocate() {
-  let pick = S.loc ? { x: S.loc.x, y: S.loc.y } : null;
+  let pick = S.loc ? { x: S.loc.x, y: S.loc.y, label: S.loc.label, spot: S.loc.spot } : null;
+  let turned = false;
   $view.innerHTML = `
   <div class="locate-page">
     <div class="locate-head">
@@ -288,6 +317,7 @@ function renderLocate() {
     </div>
     <div class="map-wrap" id="locMap">
       <div class="map-note" id="mapNote">The blue arrow is DVX. Dark shapes are walls, tables and people it can see. Tap where you are.</div>
+      <button class="btn light sm" id="turnBtn" style="position:absolute;left:10px;bottom:56px;box-shadow:var(--shadow)">&#8635; Turn map to DVX's view</button>
       <div class="map-legend">
         <span><i style="background:#2340d8;border-radius:50%"></i>DVX</span>
         <span><i style="background:#fff;box-shadow:inset 0 0 0 1px #ccc"></i>Open floor</span>
@@ -296,7 +326,11 @@ function renderLocate() {
       </div>
     </div>
     <div class="locate-sheet stack">
-      <div id="pickHint" class="hint info">No spot picked yet. Tap the map where you are.</div>
+      <div id="spotBox" class="hidden">
+        <div class="small muted" style="margin-bottom:6px">Pick your table or area:</div>
+        <div class="chips" id="spotChips" style="padding-top:0"></div>
+      </div>
+      <div id="pickHint" class="hint info">Tap the map where you are, or pick a spot above.</div>
       <button class="btn big block" id="usePick" disabled>Deliver here</button>
     </div>
   </div>`;
@@ -306,6 +340,14 @@ function renderLocate() {
     const btn = document.getElementById('usePick');
     if (!pick) return;
     S.view.setPin({ x: pick.x, y: pick.y, label: 'You' });
+    document.querySelectorAll('#spotChips .chip').forEach(c => c.classList.toggle('on', c.dataset.spot === pick.spot));
+    btn.disabled = false;
+    document.getElementById('mapNote').classList.add('hidden');
+    if (pick.spot) {
+      hint.className = 'hint ok';
+      hint.textContent = pick.label + ': a spot the DVX team saved. DVX knows exactly where this is.';
+      return;
+    }
     const kind = S.view.cellAt(pick.x, pick.y);
     const r = S.pub && S.pub.robot.pose;
     const dist = r ? Math.hypot(pick.x - r[0], pick.y - r[1]) : null;
@@ -313,17 +355,37 @@ function renderLocate() {
     if (kind === 'free') { hint.className = 'hint ok'; hint.textContent = 'Open floor. DVX can drive right here.' + far; }
     else if (kind === 'obstacle') { hint.className = 'hint warn'; hint.textContent = 'That is on an object (a table, a chair or you). DVX will stop at the nearest open spot beside it.' + far; }
     else { hint.className = 'hint info'; hint.textContent = 'DVX has not seen this area yet. It will explore its way there and map it as it goes.' + far; }
-    btn.disabled = false;
-    document.getElementById('mapNote').classList.add('hidden');
   };
   S.view = new MapView(wrap, { onTap: (x, y) => { pick = { x, y }; update(); }, robotLabel: 'DVX' });
   mapTools(S.view);
   MapData.onChange(m => { if (S.view) { S.view.setMap(m); if (pick) update(); } });
   if (S.pub) S.view.setRobot(S.pub.robot.pose);
+  showSpots(S.view);
+  const spots = (S.pub && S.pub.spots) || [];
+  if (spots.length) {
+    document.getElementById('spotBox').classList.remove('hidden');
+    document.getElementById('spotChips').innerHTML = spots.map(sp =>
+      `<button class="chip" data-spot="${esc(sp.id)}">${esc(sp.name)}</button>`).join('');
+    document.querySelectorAll('#spotChips .chip').forEach(c => c.onclick = () => {
+      const sp = spots.find(x => x.id === c.dataset.spot);
+      pick = { x: sp.x, y: sp.y, label: sp.name, spot: sp.id };
+      update();
+    });
+  }
+  const turnBtn = document.getElementById('turnBtn');
+  turnBtn.onclick = () => {
+    const r = S.pub && S.pub.robot.pose;
+    turned = !turned && !!r;
+    S.view.setHeadingUp(turned ? r[2] : null);
+    S.view.recenter();
+    turnBtn.innerHTML = turned ? '&#8635; Back to normal view' : '&#8635; Turn map to DVX\'s view';
+    if (turned) toast('Up on the map is where DVX is facing now');
+  };
   if (pick) update();
   document.getElementById('back').onclick = () => history.length > 1 ? history.back() : (location.hash = '#/checkout');
   document.getElementById('usePick').onclick = () => {
-    S.loc = pick; saveLoc();
+    S.loc = { x: pick.x, y: pick.y, label: pick.spot ? pick.label : '', spot: pick.spot || '' };
+    saveLoc();
     location.hash = '#/checkout';
   };
 }
@@ -347,6 +409,7 @@ function renderTrack(id) {
   </div>`;
   S.view = new MapView(document.getElementById('trackMap'), { robotLabel: 'DVX' });
   mapTools(S.view);
+  showSpots(S.view);
   MapData.onChange(m => S.view && S.view.setMap(m));
   if (S.pub) S.view.setRobot(S.pub.robot.pose);
   if (S.order && S.order.id === id) drawTrack(S.order);
@@ -479,6 +542,7 @@ function route() {
   else if (parts[0] === 'checkout') renderCheckout();
   else if (parts[0] === 'locate') renderLocate();
   else if (parts[0] === 'track') renderTrack(parts[1]);
+  else if (parts[0] === 'spot') { $view.innerHTML = '<div class="page"><div class="card muted">Setting your location...</div></div>'; useSpot(parts[1]); }
   else { S.viewName = 'home'; renderHome(); }
   updatePill();
 }

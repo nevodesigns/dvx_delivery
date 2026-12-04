@@ -1,0 +1,51 @@
+# Nav2 settings for practice.launch.py, put on top of nav2_bringup's own nav2_params.yaml
+# for the installed ROS 2 version (base_link is renamed to base_footprint everywhere).
+# Footprint and speeds follow the DVX UGV (dvx_ugv_bringup/config/dvx_ugv_nav2.yaml).
+# Keys for both default controllers are set: DWB (Humble) and MPPI (Jazzy and later).
+
+controller_server:
+  ros__parameters:
+    progress_checker:
+      required_movement_radius: 0.2
+      movement_time_allowance: 15.0
+    general_goal_checker:
+      xy_goal_tolerance: 0.15
+    FollowPath:
+      # MPPI
+      vx_max: 0.25
+      vx_min: -0.10
+      wz_max: 1.5
+      # DWB
+      max_vel_x: 0.25
+      min_vel_x: 0.0
+      max_speed_xy: 0.25
+      max_vel_theta: 1.5
+      acc_lim_x: 0.8
+      decel_lim_x: -0.8
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      footprint: "[[0.08, 0.14], [0.08, -0.14], [-0.30, -0.14], [-0.30, 0.14]]"
+      inflation_layer:
+        inflation_radius: 0.40
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      footprint: "[[0.08, 0.14], [0.08, -0.14], [-0.30, -0.14], [-0.30, 0.14]]"
+      inflation_layer:
+        inflation_radius: 0.40
+
+velocity_smoother:
+  ros__parameters:
+    max_velocity: [0.25, 0.0, 1.5]
+    min_velocity: [-0.25, 0.0, -1.5]
+    max_accel: [0.8, 0.0, 3.0]
+    max_decel: [-0.8, 0.0, -3.0]
+
+behavior_server:
+  ros__parameters:
+    max_rotational_vel: 1.5
+    min_rotational_vel: 0.4
+    rotational_acc_lim: 3.0

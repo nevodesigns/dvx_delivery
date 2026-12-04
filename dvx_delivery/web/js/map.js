@@ -17,6 +17,7 @@ class MapView {
     this.scale = 40;          // pixels per metre
     this.cx = 0; this.cy = 0; // world point at the centre
     this.auto = true;         // keep fitting until the user pans or zooms
+    this.rot = 0;             // view rotation: world angle rot is drawn as 'right' turned by rot
     this.pointers = new Map();
     this.dirty = true;
     this._bind();
@@ -68,6 +69,14 @@ class MapView {
   setPin(p) { this.pin = p; this.dirty = true; }
   setPath(pts) { this.path = pts || []; this.dirty = true; }
   setMarker(name, m) { if (m) this.markers[name] = m; else delete this.markers[name]; this.dirty = true; }
+  clearMarkers(prefix) { Object.keys(this.markers).forEach(k => { if (k.startsWith(prefix)) delete this.markers[k]; }); this.dirty = true; }
+
+  /* Turn the map so that a world heading points up on screen (null: world +y up). */
+  setHeadingUp(yaw) {
+    this.rot = yaw == null ? 0 : Math.PI / 2 - yaw;
+    if (this.auto) this.fit();
+    this.dirty = true;
+  }
 
   /* What is at a world point: 'free', 'obstacle' or 'unknown'. */
   cellAt(x, y) {
@@ -114,7 +123,14 @@ class MapView {
     }
     const pad = 1.0;
     this.cx = (x0 + x1) / 2; this.cy = (y0 + y1) / 2;
-    this.scale = Math.max(4, Math.min(200, Math.min(W / (x1 - x0 + pad * 2), H / (y1 - y0 + pad * 2))));
+    const c = Math.cos(this.rot), sn = Math.sin(this.rot);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].forEach(([x, y]) => {
+      const dx = x - this.cx, dy = y - this.cy;
+      const u = dx * c - dy * sn, v = dx * sn + dy * c;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    });
+    this.scale = Math.max(4, Math.min(200, Math.min(W / (u1 - u0 + pad * 2), H / (v1 - v0 + pad * 2))));
     this.dirty = true;
   }
 
@@ -130,8 +146,15 @@ class MapView {
     this.dirty = true;
   }
 
-  toScreen(x, y) { return { x: this.cssW / 2 + (x - this.cx) * this.scale, y: this.cssH / 2 - (y - this.cy) * this.scale }; }
-  toWorld(sx, sy) { return { x: this.cx + (sx - this.cssW / 2) / this.scale, y: this.cy - (sy - this.cssH / 2) / this.scale }; }
+  toScreen(x, y) {
+    const dx = x - this.cx, dy = y - this.cy, c = Math.cos(this.rot), s = Math.sin(this.rot);
+    return { x: this.cssW / 2 + (dx * c - dy * s) * this.scale, y: this.cssH / 2 - (dx * s + dy * c) * this.scale };
+  }
+  toWorld(sx, sy) {
+    const u = (sx - this.cssW / 2) / this.scale, v = -(sy - this.cssH / 2) / this.scale;
+    const c = Math.cos(this.rot), s = Math.sin(this.rot);
+    return { x: this.cx + u * c + v * s, y: this.cy - u * s + v * c };
+  }
 
   _resize() {
     const r = this.wrap.getBoundingClientRect();
@@ -175,8 +198,10 @@ class MapView {
         if (Math.hypot(dx, dy) > 6) moved = true;
         if (moved) {
           this.auto = false;
-          this.cx = start.cx - dx / this.scale;
-          this.cy = start.cy + dy / this.scale;
+          const u = dx / this.scale, v = -dy / this.scale;
+          const c = Math.cos(this.rot), sn = Math.sin(this.rot);
+          this.cx = start.cx - (u * c + v * sn);
+          this.cy = start.cy - (-u * sn + v * c);
           this.dirty = true;
         }
       }
@@ -210,25 +235,31 @@ class MapView {
     ctx.fillStyle = '#dfe3ea';
     ctx.fillRect(0, 0, W, H);
 
-    // 1 m grid
-    const tl = this.toWorld(0, 0), br = this.toWorld(W, H);
+    // 1 m grid (in world coordinates, so it turns with the map)
+    const corners = [this.toWorld(0, 0), this.toWorld(W, 0), this.toWorld(0, H), this.toWorld(W, H)];
+    const gx0 = Math.min(...corners.map(p => p.x)), gx1 = Math.max(...corners.map(p => p.x));
+    const gy0 = Math.min(...corners.map(p => p.y)), gy1 = Math.max(...corners.map(p => p.y));
     const step = s < 8 ? 5 : 1;
     ctx.strokeStyle = 'rgba(17,24,39,.07)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = Math.floor(tl.x / step) * step; x <= br.x; x += step) {
-      const sx = Math.round(this.toScreen(x, 0).x) + .5; ctx.moveTo(sx, 0); ctx.lineTo(sx, H);
+    for (let x = Math.floor(gx0 / step) * step; x <= gx1; x += step) {
+      const a = this.toScreen(x, gy0), b = this.toScreen(x, gy1); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
     }
-    for (let y = Math.floor(br.y / step) * step; y <= tl.y; y += step) {
-      const sy = Math.round(this.toScreen(0, y).y) + .5; ctx.moveTo(0, sy); ctx.lineTo(W, sy);
+    for (let y = Math.floor(gy0 / step) * step; y <= gy1; y += step) {
+      const a = this.toScreen(gx0, y), b = this.toScreen(gx1, y); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
     }
     ctx.stroke();
 
     if (this.img && this.map) {
       const m = this.map;
       const p = this.toScreen(m.origin[0], m.origin[1] + m.height * m.resolution);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-this.rot);
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(this.img, p.x, p.y, m.width * m.resolution * s, m.height * m.resolution * s);
+      ctx.drawImage(this.img, 0, 0, m.width * m.resolution * s, m.height * m.resolution * s);
+      ctx.restore();
     }
 
     // planned path
@@ -249,6 +280,19 @@ class MapView {
     // markers (home, store)
     Object.values(this.markers).forEach(mk => {
       const q = this.toScreen(mk.x, mk.y);
+      if (mk.tag) {   // a named spot: small dot with its name
+        ctx.fillStyle = mk.color || '#5d5fef';
+        ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.font = '600 11.5px system-ui, sans-serif';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(mk.tag).width + 10;
+        ctx.fillStyle = 'rgba(255,255,255,.92)';
+        ctx.fillRect(q.x + 9, q.y - 9, tw, 18);
+        ctx.fillStyle = '#3b3dbf';
+        ctx.fillText(mk.tag, q.x + 14, q.y + .5);
+        return;
+      }
       ctx.fillStyle = mk.color || '#111827';
       ctx.beginPath(); ctx.arc(q.x, q.y, 12, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fff';
@@ -290,7 +334,7 @@ class MapView {
       ctx.translate(q.x, q.y);
       ctx.fillStyle = 'rgba(35,64,216,.18)';
       ctx.beginPath(); ctx.arc(0, 0, r + 8, 0, Math.PI * 2); ctx.fill();
-      ctx.rotate(-yaw);
+      ctx.rotate(-(yaw + this.rot));
       ctx.fillStyle = '#2340d8';
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2.5;

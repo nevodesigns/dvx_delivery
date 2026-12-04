@@ -27,6 +27,7 @@ setup(
         ('share/' + package_name, ['package.xml', 'README.md']),
         ('share/' + package_name + '/launch', glob('launch/*.py')),
         ('share/' + package_name + '/config', glob('config/*')),
+        ('share/' + package_name + '/worlds', glob('worlds/*.sdf')),
     ],
     install_requires=['setuptools'],
     zip_safe=False,
@@ -39,6 +40,7 @@ setup(
         'console_scripts': [
             'server = dvx_delivery.server:main',
             'fake_robot = dvx_delivery.fake_robot:main',
+            'sim_robot = dvx_delivery.sim_robot:main',
         ],
     },
 )

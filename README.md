@@ -20,9 +20,14 @@ works with any robot that runs SLAM and Nav2. It runs on **Humble, Jazzy and Lyr
 - Demo stores with menus, search and categories; a basket.
 - Checkout with **DVX Robot** as the default delivery method. The motorbike rider is shown
   but disabled (not allowed past the gate).
-- **Set my location**: the customer taps where they are on the robot's live map. The app
-  tells them if the spot is open floor, an object (the robot stops beside it) or not mapped
-  yet (the robot explores its way there).
+- **Scan the code on your table**: the team prints a QR code for each table or area. A
+  customer who scans it opens the app with that spot already set as the delivery point,
+  so nobody has to find themselves on a map.
+- **Pick your table or area** from a list of named spots, when there is no code to scan.
+- **Set my location** on the robot's live map, as a fallback. "Turn map to DVX's view"
+  rotates the map so up is the way the robot faces, which makes it easier to read
+  against the room. The app tells them if the spot is open floor, an object (the robot
+  stops beside it) or not mapped yet (the robot explores its way there).
 - Live tracking: the robot moving on the map, its planned path, time and distance left,
   and the order's steps.
 - A 4-digit code: the customer types it when the robot arrives to receive the order.
@@ -35,6 +40,10 @@ works with any robot that runs SLAM and Nav2. It runs on **Humble, Jazzy and Lyr
 - Set home here, set store here, send home, save map.
 - Tap the map and send the robot there (test goal).
 - Orders: open or close, express or store pickup mode, mark delivered, cancel.
+- **Send to tapped point**: if a customer's pin is wrong, tap where they really are and
+  move their order there, even while the robot is driving.
+- **Spots (table codes)**: name a place and save it at the robot's position or at a
+  tapped point. "Print QR codes" opens a sheet with one code per spot.
 - The customer link with a QR code.
 
 **Store screen**: shows when the robot is waiting at the store, with a big
@@ -47,7 +56,23 @@ the map, the app sends the robot to the edge of the map in the pin's direction. 
 drives, the lidar sees further and the map grows. Every 2 seconds the app checks again;
 once the pin is inside the map, the robot is sent to the pin itself. Nav2 plans through
 unknown (grey) space by default, so it also heads into unexplored parts of the map and
-replans as obstacles appear.
+replans as obstacles appear. While exploring, the edge point is moved onto floor the
+robot has already seen, at least 0.6 m from obstacles, so it does not aim into rows of
+chairs it cannot see past.
+
+A pin on a solid table or counter is moved to floor the lidar has actually seen beside
+it (the inside of a table is never seen, only its outline).
+
+If the robot makes no real progress for 20 seconds, it backs out along the path it came
+in on and tries another way. From then on the app plans its own route that keeps 0.32 m
+from everything seen, so gaps between chair legs count as closed, and leads Nav2 along
+it with waypoints 2 m apart. This works whatever Nav2's own tuning is. Stalling within
+0.5 m of its target counts as arrived.
+
+Tested with the real slam_toolbox and Nav2 in the NitHub-like world, no map at the start,
+five orders in a row: the judges' table past the rows of chairs (128 s), a pin on the
+meeting table (36 s, stopped at its edge), the kitchenette (61 s), a desk aisle (42 s)
+and reception (79 s).
 
 A pin on an obstacle (a chair, a table, the person standing there) is moved to the
 nearest open floor within 1.5 m. If the exact spot cannot be reached, stopping within
@@ -63,6 +88,14 @@ settings.
 
 One robot, so orders queue. Home is set automatically where the robot is when the map
 first appears; "Set home here" changes it.
+
+## Why there is no "use my current location" button
+
+A phone does not know where it is inside a building: GPS is 5 to 20 m off indoors and
+the robot's map has its own coordinates that the phone knows nothing about. So the app
+uses things that are certain instead: a QR code on the table (one scan, exact), a named
+spot from a list, or a pin on the robot's own map. The team can move any order to the
+right place from the team page.
 
 ## Install
 
@@ -106,6 +139,26 @@ robot that offers `/map`, TF, `/odom`, `/scan`, `/plan`, `navigate_to_pose` and 
 Add `--ros-args -p stamped:=false` to make it take plain `Twist` like a Humble robot.
 Or both at once: `ros2 launch dvx_delivery dvx_delivery.launch.py fake_robot:=true`.
 
+## Practice in a NitHub-like world
+
+`practice.launch.py` runs the real slam_toolbox and Nav2 against a simulated robot
+(`sim_robot`: lidar, wheels, TF, `/cmd_vel`) in an approximate model of the NitHub
+co-working floor, then starts the app. No hardware and no Gazebo needed.
+
+```bash
+ros2 launch dvx_delivery practice.launch.py            # app on http://localhost:8000
+ros2 launch dvx_delivery practice.launch.py rviz:=true  # also open RViz
+ros2 launch dvx_delivery practice.launch.py world:=hall
+```
+
+The NitHub layout is a guess (entrance, reception, glass partition, desk rows, a meeting
+room, rows of chairs and a judges' table); no floor plan is public. The real room will
+differ, which is fine: the robot maps whatever is there.
+
+The same worlds are in `worlds/` as Gazebo (Harmonic) SDF files. Open one with
+`gz sim worlds/nithub.sdf`. Regenerate them after editing `dvx_delivery/worlds.py`:
+`python3 -m dvx_delivery.worlds nithub > worlds/nithub.sdf`.
+
 ## Event day checklist
 
 1. Bring your own Wi-Fi (a phone hotspot or a small router). Put the Pi, the laptop and
@@ -115,8 +168,10 @@ Or both at once: `ros2 launch dvx_delivery dvx_delivery.launch.py fake_robot:=tr
 4. Start the robot, open the team page, press **Start mapping + navigation**.
 5. Optional: drive one slow lap with the joystick so the map is clearer for customers.
 6. Change the team PIN (`team_pin` in your settings file).
-7. Show the QR code. Judges order on their own phones and drop a pin where they sit.
-8. Keep a finger near **STOP**.
+7. Save a spot at each table (drive DVX beside it, type a name, "Save at robot"), print
+   the codes and tape them down.
+8. Show the QR code. Judges order on their own phones: scan the table code, or pick a spot.
+9. Keep a finger near **STOP**.
 
 ## Settings
 

@@ -94,7 +94,7 @@ class Orders:
                 'subtotal': subtotal,
                 'fee': fee,
                 'total': subtotal + fee,
-                'target': {'x': tx, 'y': ty},
+                'target': {'x': tx, 'y': ty, 'label': str(target.get('label') or '')[:40]},
                 'code': '%04d' % random.randint(0, 9999),
                 'mode': self.mode if self.store else 'express',
                 'status': 'queued',
@@ -106,6 +106,7 @@ class Orders:
                 '_cancel': False,
                 '_loaded': False,
                 '_received': False,
+                '_retarget': False,
             }
             self.orders[oid] = order
             self.queue.append(oid)
@@ -157,6 +158,20 @@ class Orders:
         self._wake.set()
 
     # ---- store / team actions
+    def retarget(self, oid, x, y):
+        """Team sets a new destination (the customer's pin was off). Re-routes mid-drive."""
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError('Bad location')
+        with self.lock:
+            o = self.orders.get(oid)
+            if o is None or o['status'] not in ('queued', 'to_store', 'at_store', 'delivering', 'arrived'):
+                raise ValueError('That order is not active')
+            o['target'] = {'x': x, 'y': y, 'label': 'Set by the DVX team'}
+            if o['status'] in ('delivering', 'arrived'):
+                o['_retarget'] = True
+            self.log('Order %s: new destination (%.2f, %.2f)' % (oid, x, y))
+        self._wake.set()
+
     def loaded(self, oid):
         with self.lock:
             o = self.orders.get(oid)
@@ -266,7 +281,7 @@ class Orders:
     def _control_for(self, o):
         def control():
             with self.lock:
-                if o is not None and o['_cancel']:
+                if o is not None and (o['_cancel'] or o['_retarget']):
                     return 'cancel'
                 if self.held:
                     return 'hold'
@@ -369,26 +384,43 @@ class Orders:
                 if not self._wait_flag(o, '_loaded'):
                     self._set(o, 'canceled', 'Canceled')
                     return
-            with self.lock:
-                self.robot_task = 'delivering'
-                self._set(o, 'delivering')
-            t = o['target']
-            res = self._drive(o, t['x'], t['y'])
-            if res.status == 'canceled':
-                self._set(o, 'canceled', 'Canceled')
+            while True:
+                with self.lock:
+                    o['_retarget'] = False
+                    self.robot_task = 'delivering'
+                    self._set(o, 'delivering')
+                    t = dict(o['target'])
+                res = self._drive(o, t['x'], t['y'])
+                with self.lock:
+                    again = o['_retarget'] and not o['_cancel']
+                if again:
+                    continue
+                if res.status == 'canceled':
+                    self._set(o, 'canceled', 'Canceled')
+                    return
+                if not res.reached:
+                    self._set(o, 'failed', res.reason or 'Could not reach you')
+                    return
+                with self.lock:
+                    self.robot_task = 'waiting'
+                    o['distance'], o['eta'] = 0.0, 0.0
+                    self._set(o, 'arrived', 'Stopped as close as it could get' if
+                              res.status == 'closest' else '')
+                while True:
+                    with self.lock:
+                        if o['_cancel'] or o['_received'] or o['_retarget']:
+                            break
+                    self._wake.wait(0.5)
+                    self._wake.clear()
+                with self.lock:
+                    if o['_retarget'] and not o['_cancel'] and not o['_received']:
+                        continue
+                    received = o['_received']
+                if not received:
+                    self._set(o, 'canceled', 'Canceled at the door')
+                    return
+                self._set(o, 'delivered')
                 return
-            if not res.reached:
-                self._set(o, 'failed', res.reason or 'Could not reach you')
-                return
-            with self.lock:
-                self.robot_task = 'waiting'
-                o['distance'], o['eta'] = 0.0, 0.0
-                self._set(o, 'arrived', 'Stopped as close as it could get' if
-                          res.status == 'closest' else '')
-            if not self._wait_flag(o, '_received'):
-                self._set(o, 'canceled', 'Canceled at the door')
-                return
-            self._set(o, 'delivered')
         finally:
             with self.lock:
                 self.robot_order = None
