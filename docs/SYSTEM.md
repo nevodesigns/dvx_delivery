@@ -61,7 +61,7 @@ right time) or the laptop's own hotspot (`scripts/event.sh hotspot NAME PASSWORD
 
 ## One command (DVX UGV)
 
-`config/event.env` holds this robot's settings (ROS_DOMAIN_ID 6, `dvx@dvx.local`, lidar offset 0).
+`config/event.env` holds this robot's settings (ROS_DOMAIN_ID 6, `dvx@dvx.local`, optional lidar offset override).
 
 ```bash
 scripts/event.sh up            # start the robot over SSH, wait for its data, start the app
@@ -71,7 +71,8 @@ scripts/event.sh robot-stop    # stop all of it (never leave two copies running)
 
 Lidar offset: on 4 Dec 2026 a test drive showed the Camsense X1 driver's 180 degree offset
 puts the room back to front on this mount; 0 is right (a turn test confirmed the direction
-setting). `robot-start` runs the lidar with offset 0 until the robot's own config is fixed.
+setting). Fixed in the robot's code by delivery-ugv PR #2 (merged 4 Dec 2026, rebuilt on the Pi);
+`LIDAR_OFFSET_DEG` in `config/event.env` can still override it.
 
 ## Screens
 
