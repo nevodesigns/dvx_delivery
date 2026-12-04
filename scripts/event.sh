@@ -10,6 +10,7 @@
 #   scripts/event.sh robot-stop              stop all of the robot's software on the Pi
 #   scripts/event.sh robot-status            is the robot's software running?
 #   scripts/event.sh up                      robot-start, wait for its data, then start
+#   scripts/event.sh restart                 stop the app (and its SLAM + Nav2) if running, then start
 #
 # Settings: config/event.env (ROS_DOMAIN_ID, PI, LIDAR_OFFSET_DEG), then the environment:
 # WS (workspace, default ~/dvx_ugv_ws), PORT (default 8000), DVX_TEAM_PIN (fixed team PIN).
@@ -69,6 +70,16 @@ case "$1" in
     fi
     ssh -o BatchMode=yes -o ConnectTimeout=8 -f "$PI" "$remote" > /dev/null 2>&1
     echo "Robot software starting on $PI (about 30 s). Then: $0 check"
+    ;;
+  restart)
+    if pgrep -f '[d]vx_delivery/server|[r]os2 run dvx_delivery server' >/dev/null; then
+      echo "Stopping the running DVX Delivery (and its SLAM + Nav2)..."
+      pkill -INT -f '[d]vx_delivery/server|[r]os2 run dvx_delivery server' || true
+      for i in $(seq 1 20); do pgrep -f '[d]vx_delivery/server' >/dev/null || break; sleep 0.5; done
+      pkill -INT -f '[n]av_twist_relay.launch|[s]lam_nav.launch' || true
+      sleep 2
+    fi
+    exec "$0" start
     ;;
   up)
     "$0" robot-start
