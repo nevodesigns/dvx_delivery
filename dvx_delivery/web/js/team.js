@@ -7,6 +7,8 @@ const TASK_TEXT = {
   idle: ['Robot idle', 'ok'],
   delivering: ['Delivering', 'busy'],
   to_store: ['Going to the store', 'busy'],
+  to_gate: ['Going to the gate', 'busy'],
+  at_gate: ['Waiting at the gate to be loaded', 'busy'],
   at_store: ['Waiting at the store', 'busy'],
   waiting: ['Waiting for the customer', 'busy'],
   returning: ['Going home', 'blue'],
@@ -93,6 +95,15 @@ function render() {
   // orders
   document.getElementById('openSw').classList.toggle('on', s.open);
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === s.mode));
+  document.querySelectorAll('#shiftSeg button').forEach(b => b.classList.toggle('on', b.dataset.shift === s.shift_setting));
+  document.getElementById('shiftHint').textContent = (s.shift === 'night'
+    ? 'Night now: only on-campus shops take orders; the gate is closed.' : 'Day now: all shops and the gate are open.') +
+    (s.shift_setting === 'auto' ? ' (follows the clock)' : '');
+  const b = s.battery || {};
+  const batt = !b.measured ? 'Battery: not measured on this robot' :
+    'Battery: ' + [b.voltage != null ? b.voltage.toFixed(2) + ' V' : '', b.percent != null ? Math.round(b.percent) + '%' : ''].filter(Boolean).join(', ') +
+    (b.low ? ' (LOW: new orders refused)' : '');
+  document.getElementById('powerLine').textContent = batt + ' · Cargo bay: ' + (s.locked == null ? 'no lock fitted' : (s.locked ? 'locked' : 'open'));
   // spots
   const skey = JSON.stringify(s.spots);
   if (skey !== T.spotsKey) {
@@ -106,21 +117,22 @@ function render() {
     s.spots.forEach(sp => T.view.setMarker('spot:' + sp.id, { x: sp.x, y: sp.y, tag: sp.name }));
   }
 
+  const ACT = ['queued', 'to_store', 'at_store', 'to_gate', 'at_gate', 'delivering', 'arrived'];
   const key = JSON.stringify(s.orders.map(o => [o.id, o.status, o.note, !!T.goal]));
   if (key !== T.ordersKey) {
     T.ordersKey = key;
-    const list = s.orders.filter(o => ['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(o.status))
-      .concat(s.orders.filter(o => !['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(o.status)).slice(0, 8));
+    const list = s.orders.filter(o => ACT.includes(o.status))
+      .concat(s.orders.filter(o => !ACT.includes(o.status)).slice(0, 8));
     document.getElementById('orders').innerHTML = list.length ? list.map(o => `
       <div class="order-row">
         <div class="row between"><span class="id">${esc(o.id)}</span><span class="pill ${statusCls(o.status)}">${esc(o.status_text)}</span></div>
         <div class="small" style="margin-top:6px"><b>${esc(o.name)}</b> &middot; ${esc(o.store_name)} &middot; ${money(o.total)} &middot; code <b>${esc(o.code)}</b></div>
         <div class="tiny muted">${o.items.map(i => i.qty + ' x ' + esc(i.name)).join(', ')} &middot; to ${o.target.label ? '<b>' + esc(o.target.label) + '</b> ' : ''}(${o.target.x.toFixed(1)}, ${o.target.y.toFixed(1)}) &middot; ${esc(o.mode)}${o.note ? ' &middot; ' + esc(o.note) : ''}</div>
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
-          ${o.status === 'at_store' ? `<button class="btn green sm" data-act="loaded" data-id="${esc(o.id)}">Loaded, send</button>` : ''}
+          ${['at_store', 'at_gate'].includes(o.status) ? `<button class="btn green sm" data-act="loaded" data-id="${esc(o.id)}">Loaded, send</button>` : ''}
           ${o.status === 'arrived' ? `<button class="btn green sm" data-act="complete" data-id="${esc(o.id)}">Mark delivered</button>` : ''}
           ${['queued', 'delivering', 'arrived'].includes(o.status) && T.goal ? `<button class="btn sm" data-act="retarget" data-id="${esc(o.id)}">Send to tapped point</button>` : ''}
-          ${['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(o.status) ? `<button class="btn light sm" data-act="cancel" data-id="${esc(o.id)}">Cancel</button>` : ''}
+          ${ACT.includes(o.status) ? `<button class="btn light sm" data-act="cancel" data-id="${esc(o.id)}">Cancel</button>` : ''}
         </div>
       </div>`).join('') : '<div class="muted small" style="margin-top:12px">No orders yet.</div>';
   }
@@ -263,6 +275,7 @@ function startApp() {
   document.getElementById('saveMap').onclick = () => act('save_map');
   document.getElementById('openSw').onclick = () => act('open', { open: !(T.state && T.state.open) });
   document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => act('mode', { mode: b.dataset.mode }));
+  document.querySelectorAll('#shiftSeg button').forEach(b => b.onclick = () => act('shift', { setting: b.dataset.shift }));
   document.getElementById('orders').addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;

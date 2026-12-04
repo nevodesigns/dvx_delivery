@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DVX Delivery Security Desk</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <style>
+    .desk-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 16px; max-width: 1500px; margin: 16px auto; padding: 0 16px; }
+    @media (max-width: 900px) { .desk-grid { grid-template-columns: 1fr; } }
+    .desk-grid .map-wrap { height: 70vh; min-height: 380px; }
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 15px; }
+    .kv b { font-weight: 600; }
+    .olist .orow { border-top: 1px solid var(--line, #e5e7eb); padding: 10px 0; cursor: pointer; }
+    .olist .orow:first-child { border-top: none; }
+    .ev { font-size: 13px; padding: 2px 0 2px 10px; border-left: 2px solid #d1d5db; margin-left: 4px; }
+    .ev .t { font-family: monospace; color: #6b7280; margin-right: 6px; }
+    .warn { color: #b91c1c; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner" style="max-width:1500px">
+      <a class="brand" href="/desk"><div class="logo">DVX</div><span>DVX <b>Delivery</b> <span class="muted" style="font-weight:600">Security desk</span></span></a>
+      <div class="grow"></div>
+      <span id="taskPill" class="pill">...</span>
+    </div>
+  </header>
+
+  <div id="gate" class="pin-gate card stack hidden">
+    <h3>Team PIN</h3>
+    <p class="muted small" style="margin:0">The security desk sees every DVX delivery and can stop the robot.</p>
+    <input class="field" id="pinIn" type="password" inputmode="numeric" placeholder="PIN">
+    <button class="btn block" id="pinGo">Open the desk</button>
+  </div>
+
+  <div id="app" class="desk-grid hidden">
+    <div class="map-wrap" id="deskMap">
+      <div class="map-legend">
+        <span><i style="background:#2340d8;border-radius:50%"></i>DVX</span>
+        <span><i style="background:#111827;border-radius:50%"></i>Base station</span>
+        <span><i style="background:#dc2626;border-radius:50%"></i>Delivery spot</span>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <button class="stop-btn" id="stopBtn">STOP</button>
+        <div class="small muted" style="margin-top:8px" id="stopHint">Stops DVX at once and pauses deliveries.</div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 10px">DVX now</h3>
+        <div class="kv">
+          <span class="muted">Status</span><b id="kStatus">...</b>
+          <span class="muted">Shift</span><b id="kShift">...</b>
+          <span class="muted">Battery</span><b id="kBatt">...</b>
+          <span class="muted">Cargo bay</span><b id="kLock">...</b>
+          <span class="muted">Orders open</span><b id="kOpen">...</b>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row between"><h3 style="margin:0">Today's deliveries</h3><button class="btn light sm" id="csvBtn">Download log</button></div>
+        <div class="tiny muted" style="margin:6px 0 4px">Tap an order to see its chain of custody: who placed, loaded and opened it, and when.</div>
+        <div class="olist" id="olist"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/map.js"></script>
+  <script>
+  'use strict';
+  const D = { state: null, view: null, open: {}, started: false, key: '' };
+  const TASK = { idle: 'Waiting at base', delivering: 'Delivering', to_store: 'Going to a shop', at_store: 'Loading at a shop',
+    to_gate: 'Going to the gate', at_gate: 'Loading at the gate', waiting: 'Waiting for the customer', returning: 'Going back to base', test: 'Test drive' };
+  const tm = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  async function tryPin(pin) {
+    DVX.teamPin = pin;
+    try {
+      await api('/api/team/state', undefined, { team: true });
+      localStorage.setItem('dvx_team_pin', pin);
+      document.getElementById('gate').classList.add('hidden');
+      document.getElementById('app').classList.remove('hidden');
+      start();
+    } catch (e) {
+      document.getElementById('gate').classList.remove('hidden');
+      if (e.status === 403 && pin) toast('Wrong PIN', true);
+    }
+  }
+
+  function start() {
+    if (D.started) return;
+    D.started = true;
+    D.view = new MapView(document.getElementById('deskMap'), { robotLabel: 'DVX' });
+    MapData.onChange(m => D.view.setMap(m));
+    document.getElementById('stopBtn').onclick = async () => {
+      const held = D.state && D.state.held;
+      try { await api('/api/team/hold', { on: !held }, { team: true }); toast(held ? 'Resumed' : 'DVX stopped'); refresh(); }
+      catch (e) { toast(e.message, true); }
+    };
+    document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); document.getElementById('stopBtn').click(); } });
+    document.getElementById('csvBtn').onclick = downloadCsv;
+    refresh();
+    setInterval(refresh, 1000);
+  }
+
+  function battText(b) {
+    if (!b || !b.measured) return 'not measured on this robot';
+    const parts = [];
+    if (b.voltage != null) parts.push(b.voltage.toFixed(2) + ' V');
+    if (b.percent != null) parts.push(Math.round(b.percent) + '%');
+    return parts.join(', ') + (b.low ? ' (LOW: not taking orders)' : '');
+  }
+
+  async function refresh() {
+    let s;
+    try { s = await api('/api/team/state', undefined, { team: true }); } catch (e) { return; }
+    D.state = s;
+    const held = s.held;
+    const pill = document.getElementById('taskPill');
+    pill.className = 'pill ' + (held ? 'bad' : (s.robot_task === 'idle' ? 'ok' : 'busy'));
+    pill.textContent = held ? 'STOPPED' : (s.robot.pose ? (TASK[s.robot_task] || s.robot_task) : 'No robot position');
+    const sb = document.getElementById('stopBtn');
+    sb.textContent = held ? 'RESUME' : 'STOP';
+    sb.classList.toggle('resume', held);
+    document.getElementById('stopHint').textContent = held ? 'DVX is holding. Press RESUME when it is safe.' : 'Stops DVX at once and pauses deliveries (space bar too).';
+    document.getElementById('kStatus').textContent = held ? 'Stopped by STOP' : (TASK[s.robot_task] || s.robot_task);
+    document.getElementById('kShift').textContent = s.shift === 'night' ? 'Night (campus shops only, gate closed)' : 'Day';
+    const kb = document.getElementById('kBatt');
+    kb.textContent = battText(s.battery);
+    kb.className = s.battery && s.battery.low ? 'warn' : '';
+    document.getElementById('kLock').textContent = s.locked == null ? 'no lock fitted' : (s.locked ? 'Locked' : 'Open');
+    document.getElementById('kOpen').textContent = s.open ? 'Yes' : 'No';
+
+    const v = D.view;
+    v.setRobot(s.robot.pose);
+    v.setPath(s.robot.path);
+    v.setMarker('home', s.home ? { x: s.home.x, y: s.home.y, label: 'B', color: '#111827' } : null);
+    const active = s.orders.find(o => o.id === s.robot_order);
+    v.setPin(active ? { x: active.target.x, y: active.target.y, label: active.target.label || active.name } : null);
+    MapData.update(s.robot.map_version);
+
+    const key = JSON.stringify(s.orders.map(o => [o.id, o.status, (o.events || []).length])) + JSON.stringify(D.open);
+    if (key === D.key) return;
+    D.key = key;
+    const list = s.orders;
+    document.getElementById('olist').innerHTML = list.length ? list.map(o => `
+      <div class="orow" data-id="${esc(o.id)}">
+        <div class="row between"><span><b style="font-family:monospace">${esc(o.id)}</b> &middot; ${esc(o.name)}</span><span class="pill">${esc(o.status_text)}</span></div>
+        <div class="tiny muted">${esc(o.source || 'app')} &middot; ${esc(o.store_name)} &middot; to ${esc(o.target.label || 'a pin')} &middot; ${tm(o.created)}</div>
+        ${D.open[o.id] ? '<div style="margin-top:6px">' + (o.events || []).map(e => `<div class="ev"><span class="t">${tm(e.t)}</span><b>${esc(e.what)}</b> &middot; ${esc(e.by)}${e.detail ? ' &middot; <span class="muted">' + esc(e.detail) + '</span>' : ''}</div>`).join('') + '</div>' : ''}
+      </div>`).join('') : '<div class="muted">No deliveries yet today.</div>';
+    document.querySelectorAll('.orow').forEach(r => r.onclick = () => { D.open[r.dataset.id] = !D.open[r.dataset.id]; refresh(); });
+  }
+
+  function downloadCsv() {
+    const s = D.state;
+    if (!s) return;
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['order', 'customer', 'source', 'from', 'to', 'time', 'event', 'by', 'detail']];
+    s.orders.slice().reverse().forEach(o => (o.events || []).forEach(e =>
+      rows.push([o.id, o.name, o.source || 'app', o.store_name, o.target.label || '', new Date(e.t * 1000).toISOString(), e.what, e.by, e.detail || ''])));
+    const blob = new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'dvx_custody_' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  document.getElementById('pinGo').onclick = () => tryPin(document.getElementById('pinIn').value.trim());
+  document.getElementById('pinIn').onkeydown = e => { if (e.key === 'Enter') document.getElementById('pinGo').click(); };
+  (async () => {
+    try { DVX.config = (await api('/api/config')).config; } catch (e) {}
+    tryPin(DVX.teamPin);
+  })();
+  </script>
+</body>
+</html>

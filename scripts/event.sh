@@ -6,14 +6,21 @@
 #   scripts/event.sh pi-time USER@PI         copy this laptop's clock to the Pi (no internet, no NTP)
 #   scripts/event.sh check                   is the robot's data arriving? (/scan, /odom, TF)
 #   scripts/event.sh start                   start DVX Delivery for the DVX UGV
+#   scripts/event.sh robot-start             start the robot's software on the Pi (over SSH)
+#   scripts/event.sh robot-stop              stop all of the robot's software on the Pi
+#   scripts/event.sh robot-status            is the robot's software running?
+#   scripts/event.sh up                      robot-start, wait for its data, then start
 #
-# Settings (environment): WS (workspace, default ~/dvx_ugv_ws), ROS_DOMAIN_ID (must match
-# the Pi, default 0), PORT (default 8000), DVX_TEAM_PIN (optional fixed team PIN).
+# Settings: config/event.env (ROS_DOMAIN_ID, PI, LIDAR_OFFSET_DEG), then the environment:
+# WS (workspace, default ~/dvx_ugv_ws), PORT (default 8000), DVX_TEAM_PIN (fixed team PIN).
 set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$HERE/../config/event.env" ] && . "$HERE/../config/event.env"
 
 WS=${WS:-$HOME/dvx_ugv_ws}
 PORT=${PORT:-8000}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+PI=${PI:-}
 # The robot is on another machine: discovery must reach the network.
 unset ROS_LOCALHOST_ONLY ROS_AUTOMATIC_DISCOVERY_RANGE
 
@@ -33,7 +40,47 @@ wifi_dev() {
   nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}'
 }
 
+# [x]yz: the pattern does not match the shell that runs pkill/pgrep (its own command line has it).
+ROBOT_PROCS='[r]os2 launch dvx_ugv_bringup|[r]os2_control_node|[c]amsense_x1_node|[r]obot_state_publisher|[c]ontroller_manager/spawner'
+
+robot_running() {
+  ssh -o BatchMode=yes -o ConnectTimeout=8 "$PI" "pgrep -f '[r]os2_control_node' >/dev/null"
+}
+
 case "$1" in
+  robot-status)
+    if robot_running; then echo "Robot software is running on $PI."; else echo "Robot software is NOT running on $PI."; fi
+    ;;
+  robot-stop)
+    ssh -o BatchMode=yes -o ConnectTimeout=8 "$PI" "pkill -INT -f '$ROBOT_PROCS'; sleep 4; pkill -9 -f '$ROBOT_PROCS'; true"
+    echo "Robot software stopped on $PI."
+    ;;
+  robot-start)
+    if robot_running; then echo "Robot software is already running on $PI (only one copy may run)."; exit 0; fi
+    # Started detached on the Pi; logs in ~/real_robot.log (and ~/lidar.log).
+    if [ -n "$LIDAR_OFFSET_DEG" ]; then
+      remote="source /opt/ros/jazzy/setup.bash; source ~/dvx_ugv_ws/install/setup.bash; export ROS_DOMAIN_ID=$ROS_DOMAIN_ID
+        setsid nohup ros2 launch dvx_ugv_bringup real_robot.launch.py lidar:=false > ~/real_robot.log 2>&1 < /dev/null &
+        CFG=~/dvx_ugv_ws/install/camsense_x1_ros2/share/camsense_x1_ros2/config/camsense_x1.yaml
+        setsid nohup ros2 run camsense_x1_ros2 camsense_x1_node --ros-args -r __node:=camsense_x1 --params-file \$CFG -p port:=/dev/ttyUSB0 -p frame_id:=lidar_link -p topic:=scan -p angle_offset_deg:=$LIDAR_OFFSET_DEG > ~/lidar.log 2>&1 < /dev/null &"
+    else
+      remote="source /opt/ros/jazzy/setup.bash; source ~/dvx_ugv_ws/install/setup.bash; export ROS_DOMAIN_ID=$ROS_DOMAIN_ID
+        setsid nohup ros2 launch dvx_ugv_bringup real_robot.launch.py > ~/real_robot.log 2>&1 < /dev/null &"
+    fi
+    ssh -o BatchMode=yes -o ConnectTimeout=8 -f "$PI" "$remote" > /dev/null 2>&1
+    echo "Robot software starting on $PI (about 30 s). Then: $0 check"
+    ;;
+  up)
+    "$0" robot-start
+    ros_env
+    echo "Waiting for the robot's data..."
+    for i in $(seq 1 12); do
+      if timeout 6 ros2 topic echo --once /odom --no-arr >/dev/null 2>&1; then break; fi
+      sleep 4
+    done
+    "$0" check
+    exec "$0" start
+    ;;
   hotspot)
     [ -n "$2" ] && [ -n "$3" ] || { echo "Usage: $0 hotspot NAME PASSWORD"; exit 1; }
     DEV=$(wifi_dev)
@@ -51,10 +98,10 @@ case "$1" in
     echo "Hotspot off. Reconnect to your usual Wi-Fi from the system menu."
     ;;
   pi-time)
-    [ -n "$2" ] || { echo "Usage: $0 pi-time USER@PI"; exit 1; }
+    [ -n "${2:-$PI}" ] || { echo "Usage: $0 pi-time USER@PI"; exit 1; }
     # SLAM and Nav2 match the Pi's timestamps against this laptop's clock: a Pi that
     # booted without internet (no clock battery) can be hours off, and then nothing works.
-    ssh -t "$2" "sudo date -u -s @$(date -u +%s) && date"
+    ssh -t "${2:-$PI}" "sudo date -u -s @$(date -u +%s) && date"
     ;;
   check)
     ros_env

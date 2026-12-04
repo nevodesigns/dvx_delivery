@@ -32,7 +32,7 @@ works with any robot that runs SLAM and Nav2. It runs on **Humble, Jazzy and Lyr
   and the order's steps.
 - A 4-digit code: the customer types it when the robot arrives to receive the order.
 
-**Team control page**
+**Team control page** (links to the gate screen, security desk and store screen)
 - **STOP / RESUME**: stops the robot at once and pauses deliveries (space bar works too).
 - **Start mapping + navigation**: runs the robot's SLAM and Nav2 launch from a button.
 - Health lights: lidar, wheels, map, position on the map, Nav2.
@@ -48,6 +48,42 @@ works with any robot that runs SLAM and Nav2. It runs on **Humble, Jazzy and Lyr
 
 **Store screen**: shows when the robot is waiting at the store, with a big
 "Loaded, send DVX" button (store pickup mode only).
+
+## Gate, partners, shifts and the security desk
+
+**Gate screen (`/gate`)**, for the security post or base station (team PIN):
+- Riders hand in parcels at the gate. The guard types who it is for and picks the spot; DVX
+  gets an order, and the screen shows the unlock code, a tracking link, a QR code and a
+  "Send on WhatsApp" button for the recipient.
+- When DVX is waiting at the base station (Home), "Loaded, send DVX" sends it off. The
+  guard's name goes into the order's log.
+
+**Partner orders** (shops and delivery apps): add each partner with a long random key under
+`partners` in your settings, then:
+
+```bash
+curl -X POST http://<laptop>:8000/api/partner/orders -H "X-Partner-Key: <key>" \
+  -H "Content-Type: application/json" \
+  -d '{"ref": "A-123", "customer_name": "Tolu", "items": [{"name": "Jollof rice", "qty": 2}], "drop": {"spot": "Hostel B"}}'
+# -> {"ok": true, "order": {"id", "code", "status", "track_url"}}
+curl http://<laptop>:8000/api/partner/orders/<id> -H "X-Partner-Key: <key>"   # status and log
+```
+
+The parcel is handed over at the gate (mode `gate`), so partner riders never pass it.
+
+**Day and night shift** (team page): at night only on-campus shops take orders
+(`"on_campus": true` in the stores file) and the gate is closed. `auto` follows the clock
+(`orders.night_start` / `night_end`).
+
+**Security desk (`/desk`)**: live map, a big STOP (space bar too), battery, cargo bay lock,
+and every order of the day with its chain of custody: who placed it, who loaded it, each
+wrong code, who opened it, who changed or canceled it, with times. "Download log" saves it as
+CSV.
+
+**Battery and cargo lock** (optional, for robots that have them): `ros.battery_topic`
+(sensor_msgs/BatteryState) shows the battery and stops new orders below `battery.low_v`;
+`ros.cargo_lock_service` (std_srvs/SetBool, true = lock) locks the bay when loaded and unlocks
+it when the right code is typed. The simulated robot has both.
 
 ## How the robot reaches a spot it has never seen
 

@@ -10,6 +10,7 @@ Store page:    http://<this computer's IP>:8000/store
 """
 import argparse
 import collections
+import hmac
 import io
 import json
 import math
@@ -121,9 +122,17 @@ class App:
             availability = 'busy'
         else:
             availability = 'available'
+        shift = snap['shift']
+        battery = self.orders.battery_state()
+        if availability == 'available' and battery['low']:
+            availability = 'charging'
         return {
             'robot': robot,
             'availability': availability,
+            'shift': shift,
+            'closed_stores': [s['id'] for s in self.stores
+                              if shift == 'night' and not s.get('on_campus', True)],
+            'locked': snap['locked'],
             'open': snap['open'],
             'queue_length': snap['queue_length'],
             'home': snap['home'],
@@ -143,7 +152,32 @@ class App:
         st['teleop'] = self.cfg['teleop']
         st['teleop_allowed'] = self.orders.teleop_allowed()
         st['spots'] = self.spots.list()
+        st['battery'] = self.orders.battery_state()
+        st['partners'] = [p.get('name') for p in (self.cfg.get('partners') or [])]
         return st
+
+    def resolve_drop(self, drop):
+        """A delivery target from {'spot': id or name} or {'x', 'y', 'label'}."""
+        drop = drop or {}
+        if drop.get('spot'):
+            key = str(drop['spot']).strip()
+            sp = self.spots.get(key) or next(
+                (s for s in self.spots.list() if s['name'].lower() == key.lower()), None)
+            if sp is None:
+                raise ValueError('Unknown spot "%s". Known spots: %s' % (
+                    key, ', '.join(s['name'] for s in self.spots.list()) or 'none yet'))
+            return {'x': sp['x'], 'y': sp['y'], 'label': sp['name']}
+        return drop
+
+    def partner_for(self, key):
+        for p in self.cfg.get('partners') or []:
+            k = str(p.get('key') or '')
+            if k and key and hmac.compare_digest(k, key):
+                return p
+        return None
+
+    def track_url(self, oid):
+        return self.urls()[0] + '#/track/' + oid
 
     def team_action(self, action, body):
         o = self.orders
@@ -206,16 +240,30 @@ class App:
             self.spots.delete(body.get('id'))
             return True, 'Spot deleted'
         if action == 'retarget':
-            o.retarget(body.get('id'), float(body['x']), float(body['y']))
+            o.retarget(body.get('id'), float(body['x']), float(body['y']),
+                       by=str(body.get('by') or 'team')[:40])
             return True, 'New destination set'
         if action == 'complete':
-            o.complete(body.get('id'))
+            o.complete(body.get('id'), by=str(body.get('by') or 'team')[:40])
             return True, 'Completed'
+        if action == 'shift':
+            o.set_shift(body.get('setting'))
+            return True, 'Shift: %s' % body.get('setting')
+        if action == 'gate_order':
+            # A rider (or anyone at the gate) hands in a parcel for someone inside.
+            by = (str(body.get('by') or '').strip() or 'gate')[:40]
+            data = {'name': body.get('name'), 'description': body.get('description'),
+                    'target': self.resolve_drop(body.get('drop')),
+                    'store_name': (str(body.get('from') or '').strip() or 'Rider at the gate')[:60],
+                    'store_id': 'gate'}
+            order = o.place_external('gate', by, data)
+            order['track_url'] = self.track_url(order['id'])
+            return True, order
         if action == 'cancel':
             o.cancel(body.get('id'), by='team')
             return True, 'Canceled'
         if action == 'loaded':
-            o.loaded(body.get('id'))
+            o.loaded(body.get('id'), by=str(body.get('by') or 'store')[:40])
             return True, 'Sent'
         return False, 'Unknown action'
 
@@ -241,7 +289,8 @@ def qr_svg(text):
 
 def make_handler(app):
     web = config_mod.WEB_DIR
-    pages = {'/': 'index.html', '/team': 'team.html', '/store': 'store.html'}
+    pages = {'/': 'index.html', '/team': 'team.html', '/store': 'store.html',
+             '/gate': 'gate.html', '/desk': 'desk.html'}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'DVXDelivery/1.0'
@@ -286,6 +335,12 @@ def make_handler(app):
                 return False
             return True
 
+        def _partner(self):
+            p = app.partner_for(self.headers.get('X-Partner-Key', ''))
+            if p is None:
+                self._error('Unknown partner key', 403)
+            return p
+
         def _static(self, rel):
             path = os.path.normpath(os.path.join(web, rel))
             if not path.startswith(web + os.sep) or not os.path.isfile(path):
@@ -319,6 +374,16 @@ def make_handler(app):
                     if o is None:
                         return self._error('Order not found', 404)
                     return self._json(o)
+                if p.startswith('/api/partner/orders/'):
+                    partner = self._partner()
+                    if partner is None:
+                        return
+                    o = app.orders.public(p.split('/')[4])
+                    if o is None or o.get('source') != 'partner' or o.get('store_name') != partner['name']:
+                        return self._error('Order not found', 404)
+                    keep = ('id', 'ref', 'status', 'status_text', 'note', 'eta', 'distance', 'events',
+                            'target', 'created')
+                    return self._json({k: o.get(k) for k in keep})
                 if p == '/api/team/state':
                     if self._team_ok():
                         self._json(app.team_state())
@@ -358,10 +423,25 @@ def make_handler(app):
                         app.orders.cancel(oid)
                         return self._json({'ok': True})
                     return self._error('Not found', 404)
+                if p == '/api/partner/orders':
+                    partner = self._partner()
+                    if partner is None:
+                        return
+                    data = {'name': body.get('customer_name') or body.get('name'),
+                            'items': body.get('items'), 'description': body.get('description'),
+                            'target': app.resolve_drop(body.get('drop')),
+                            'ref': body.get('ref'), 'store_name': partner['name'],
+                            'store_id': 'partner', 'on_campus': bool(partner.get('on_campus'))}
+                    o = app.orders.place_external('partner', partner['name'], data)
+                    return self._json({'ok': True, 'order': {
+                        'id': o['id'], 'ref': o['ref'], 'code': o['code'], 'status': o['status'],
+                        'status_text': o['status_text'], 'track_url': app.track_url(o['id'])}})
                 if p.startswith('/api/team/'):
                     if not self._team_ok():
                         return
                     ok, msg = app.team_action(p[len('/api/team/'):], body)
+                    if isinstance(msg, dict):
+                        return self._json({'ok': True, 'order': msg})
                     return self._json({'ok': ok, 'message': msg, 'error': '' if ok else msg},
                                       200 if ok else 400)
                 return self._error('Not found', 404)
@@ -422,7 +502,7 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, stop)
 
     for u in app.urls():
-        app.log('Customer app: %s   Team: %steam   Store: %sstore' % (u, u, u))
+        app.log('Customer app: %s   Team: %steam   Gate: %sgate   Desk: %sdesk' % (u, u, u, u))
     app.log('Team PIN: %s' % cfg['team_pin'])
     try:
         server.serve_forever(poll_interval=0.3)

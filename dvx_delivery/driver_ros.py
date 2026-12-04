@@ -81,6 +81,21 @@ class RosDriver:
         n.create_subscription(Odometry, cfg['odom_topic'], self._on_odom,
                               qos_profile_sensor_data, callback_group=self.cb)
         n.create_subscription(Path, cfg['plan_topic'], self._on_plan, 10, callback_group=self.cb)
+        # Optional: battery (sensor_msgs/BatteryState) and a cargo bay lock (std_srvs/SetBool).
+        self._battery = None
+        if cfg.get('battery_topic'):
+            from sensor_msgs.msg import BatteryState
+            n.create_subscription(BatteryState, cfg['battery_topic'], self._on_battery,
+                                  qos_profile_sensor_data, callback_group=self.cb)
+        self._lock_client = None
+        if cfg.get('cargo_lock_service'):
+            try:
+                from std_srvs.srv import SetBool
+                self._lock_client = n.create_client(SetBool, cfg['cargo_lock_service'],
+                                                    callback_group=self.cb)
+                self._SetBool = SetBool
+            except ImportError:
+                self.log('std_srvs is not installed: no cargo bay lock')
         self.nav = ActionClient(n, NavigateToPose, cfg['nav_action'], callback_group=self.cb)
         n.create_timer(0.05, self._teleop_tick, callback_group=self.cb)
 
@@ -96,6 +111,38 @@ class RosDriver:
             self.log('ROS executor stopped: %s' % e)
 
     # ---- subscriptions
+    def _on_battery(self, msg):
+        v = msg.voltage if math.isfinite(msg.voltage) and msg.voltage > 0 else None
+        p = msg.percentage
+        pct = (p * 100.0 if p <= 1.0 else p) if math.isfinite(p) and p >= 0 else None
+        with self.lock:
+            self._battery = {'voltage': v, 'percent': pct, 'stamp': time.time()}
+
+    def battery(self):
+        """{'voltage', 'percent', 'age'} or None when the robot does not report one."""
+        with self.lock:
+            b = self._battery
+        if not b or time.time() - b['stamp'] > 30:
+            return None
+        return {'voltage': b['voltage'], 'percent': b['percent'], 'age': time.time() - b['stamp']}
+
+    def set_lock(self, locked):
+        """(ok, message). ok is None when no lock is fitted (no service configured)."""
+        if self._lock_client is None:
+            return None, 'no lock fitted'
+        if not self._lock_client.wait_for_service(timeout_sec=1.0):
+            return False, '%s not available' % self.cfg['cargo_lock_service']
+        req = self._SetBool.Request()
+        req.data = bool(locked)
+        fut = self._lock_client.call_async(req)
+        t0 = time.time()
+        while not fut.done() and time.time() - t0 < 3.0:
+            time.sleep(0.05)
+        if not fut.done():
+            return False, 'lock did not answer'
+        res = fut.result()
+        return bool(res.success), res.message
+
     def _on_map(self, msg):
         info = msg.info
         q = info.origin.orientation
@@ -326,9 +373,21 @@ class RosDriver:
                  self._pose_frame == self.cfg['map_frame'],
                  'detail': self._pose_frame or 'no transform'},
                 {'name': 'Nav2', 'ok': nav_ready, 'detail': 'ready' if nav_ready else 'not running'},
-            ],
+            ] + ([self._battery_check()] if self.cfg.get('battery_topic') else []),
             'cmd_vel_type': self._cmd_type or 'not used yet',
         }
+
+    def _battery_check(self):
+        b = self.battery()
+        if b is None:
+            return {'name': 'Battery (%s)' % self.cfg['battery_topic'], 'ok': False,
+                    'detail': 'no reading'}
+        parts = []
+        if b['voltage'] is not None:
+            parts.append('%.2f V' % b['voltage'])
+        if b['percent'] is not None:
+            parts.append('%.0f%%' % b['percent'])
+        return {'name': 'Battery', 'ok': True, 'detail': ', '.join(parts) or 'reading'}
 
     def save_map(self, path):
         """Save through slam_toolbox: an image map (.pgm/.yaml) and a pose graph to reload."""

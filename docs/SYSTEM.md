@@ -59,6 +59,31 @@ right time) or the laptop's own hotspot (`scripts/event.sh hotspot NAME PASSWORD
 | Watching (RViz, `ros2 topic echo`) | any laptop on the Wi-Fi, domain 6 | anyone | No, as many as you like |
 | Ordering | any phone on the Wi-Fi | judges | No |
 
+## One command (DVX UGV)
+
+`config/event.env` holds this robot's settings (ROS_DOMAIN_ID 6, `dvx@dvx.local`, lidar offset 0).
+
+```bash
+scripts/event.sh up            # start the robot over SSH, wait for its data, start the app
+scripts/event.sh robot-status  # is the robot's software running?
+scripts/event.sh robot-stop    # stop all of it (never leave two copies running)
+```
+
+Lidar offset: on 4 Dec 2026 a test drive showed the Camsense X1 driver's 180 degree offset
+puts the room back to front on this mount; 0 is right (a turn test confirmed the direction
+setting). `robot-start` runs the lidar with offset 0 until the robot's own config is fixed.
+
+## Screens
+
+| Address | Who | What |
+|---|---|---|
+| `/` | customers | order, pick a spot, track, unlock |
+| `/team` | DVX team (PIN) | STOP, start SLAM and Nav2, joystick, spots, orders, shift |
+| `/gate` | security post (PIN) | rider handovers, load and send DVX |
+| `/desk` | security desk (PIN) | live map, STOP, battery, chain of custody, CSV |
+| `/store` | a shop (PIN) | load DVX in store pickup mode |
+| `/api/partner/orders` | partner apps (key) | send orders in, read their status |
+
 ## Start-up order (event day)
 
 1. Power the robot on its taped start mark, facing the same way as in rehearsal.
@@ -100,5 +125,7 @@ right time) or the laptop's own hotspot (`scripts/event.sh hotspot NAME PASSWORD
 - The laptop runs Humble and the robot Jazzy: tested, the topics the app needs work.
   Controller statistics topics print harmless "sequence size" warnings.
 - The Pi's clock does not sync on hotspots that block NTP: `event.sh pi-time` each boot.
-- Pilot build: locked cargo bay, gate drop point for riders, security-desk dashboard
-  (the team page is the start of it), battery reading in the app.
+- The robot has no battery reading yet: a voltage divider on the Nano plus a
+  sensor_msgs/BatteryState topic would light up the app's battery check and low-battery stop.
+- The cargo bay lock in the app needs a lock on the robot behind a std_srvs/SetBool service.
+- One robot per site for now; a fleet (orders to the nearest free robot) comes after the pilot.

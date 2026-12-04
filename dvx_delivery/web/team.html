@@ -13,6 +13,8 @@
       <a class="brand" href="/team"><div class="logo">DVX</div><span>DVX <b>Delivery</b> <span class="muted" style="font-weight:600">Team</span></span></a>
       <div class="grow"></div>
       <span id="taskPill" class="pill"><span class="dot"></span><span>...</span></span>
+      <a class="btn light sm" href="/gate" target="_blank">Gate screen</a>
+      <a class="btn light sm" href="/desk" target="_blank">Security desk</a>
       <a class="btn light sm" href="/store" target="_blank">Store screen</a>
       <a class="btn light sm" href="/" target="_blank">Customer app</a>
     </div>
@@ -81,9 +83,20 @@
           <div class="seg" id="modeSeg">
             <button data-mode="express">Express</button>
             <button data-mode="pickup">Store pickup</button>
+            <button data-mode="gate">Gate</button>
           </div>
         </div>
-        <div class="tiny muted" style="margin-top:6px">Express: the item is already on the robot. Store pickup: the robot goes to the store spot first.</div>
+        <div class="tiny muted" style="margin-top:6px">Express: the item is already on the robot. Store pickup: the robot goes to the store spot first. Gate: DVX waits at its base station (Home) and the gate screen loads it.</div>
+        <div class="row between" style="margin-top:12px">
+          <span class="small muted">Shift</span>
+          <div class="seg" id="shiftSeg">
+            <button data-shift="auto">Auto</button>
+            <button data-shift="day">Day</button>
+            <button data-shift="night">Night</button>
+          </div>
+        </div>
+        <div class="tiny muted" style="margin-top:6px" id="shiftHint"></div>
+        <div class="tiny muted" style="margin-top:6px" id="powerLine"></div>
         <div id="orders"></div>
       </div>
 

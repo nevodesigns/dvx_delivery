@@ -38,6 +38,11 @@ class SimDriver:
         self._last_scan = 0.0
         self._last_plan = 0.0
         self._running = True
+        # Simulated 3S pack: full at 12.4 V, loses battery_v_per_km for every km driven.
+        self._odo_m = 0.0
+        self._battery_full_v = 12.4
+        self._battery_v_per_km = float(cfg.get('battery_v_per_km', 0.8))
+        self._locked = False
         self._reveal()
         self._build_map()
         threading.Thread(target=self._loop, daemon=True).start()
@@ -174,7 +179,9 @@ class SimDriver:
         while self._running:
             t = time.time()
             with self.lock:
+                x0, y0 = self.x, self.y
                 self._step(dt)
+                self._odo_m += math.hypot(self.x - x0, self.y - y0)
                 if t - self._last_scan > 0.3:
                     self._last_scan = t
                     self._reveal()
@@ -290,9 +297,20 @@ class SimDriver:
                 {'name': 'Lidar', 'ok': True, 'detail': 'simulated, %.0f m' % self.lidar_range},
                 {'name': 'Map', 'ok': self._map is not None, 'detail': 'grows as it drives'},
                 {'name': 'Navigation', 'ok': True, 'detail': 'simulated planner'},
+                {'name': 'Battery', 'ok': self.battery()['voltage'] > 10.5,
+                 'detail': '%.2f V (simulated)' % self.battery()['voltage']},
             ],
             'cmd_vel_type': 'sim',
         }
+
+    def battery(self):
+        v = self._battery_full_v - self._battery_v_per_km * self._odo_m / 1000.0
+        pct = max(0.0, min(100.0, (v - 9.6) / (12.4 - 9.6) * 100.0))
+        return {'voltage': round(v, 2), 'percent': round(pct), 'age': 0.0}
+
+    def set_lock(self, locked):
+        self._locked = bool(locked)
+        return True, 'simulated lock'
 
     def save_map(self, path):
         return True, 'Simulated robot: nothing to save'

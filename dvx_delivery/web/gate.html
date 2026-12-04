@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DVX Delivery Gate</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="/gate"><div class="logo">DVX</div><span>DVX <b>Delivery</b> <span class="muted" style="font-weight:600">Gate</span></span></a>
+      <div class="grow"></div>
+      <span id="shiftPill" class="pill">...</span>
+    </div>
+  </header>
+
+  <div id="gate" class="pin-gate card stack hidden">
+    <h3>Team PIN</h3>
+    <p class="muted small" style="margin:0">The gate screen is for the security post or the base station.</p>
+    <input class="field" id="pinIn" type="password" inputmode="numeric" placeholder="PIN">
+    <button class="btn block" id="pinGo">Open gate screen</button>
+  </div>
+
+  <main class="page stack hidden" id="app">
+    <div class="card">
+      <div class="row between">
+        <span class="small muted">On duty</span>
+        <input class="field" id="who" placeholder="Your name" maxlength="40" style="max-width:220px">
+      </div>
+      <div class="tiny muted" style="margin-top:6px">Your name goes in the log for every parcel you load.</div>
+    </div>
+
+    <div class="card hidden" id="nightNote">
+      <div class="status-big">The gate is closed for deliveries at night</div>
+      <div class="muted" style="margin-top:6px">Riders cannot hand over parcels now. Campus shops still deliver with DVX.</div>
+    </div>
+
+    <div class="card hidden" id="ready">
+      <div class="status-big">DVX is at the gate for a parcel</div>
+      <div class="muted" style="margin-top:6px">Put the parcel in the cargo bay, close it, then send DVX.</div>
+      <div id="readyList"></div>
+    </div>
+
+    <div class="card" id="newCard">
+      <h3 style="margin:0 0 10px">New parcel from a rider</h3>
+      <div class="stack">
+        <input class="field" id="rName" placeholder="Who is it for? (name)" maxlength="40">
+        <select class="field" id="rSpot"></select>
+        <input class="field" id="rDesc" placeholder="What is it? (e.g. food from Chowdeck)" maxlength="80">
+        <input class="field" id="rFrom" placeholder="Rider or company (optional)" maxlength="60">
+        <button class="btn block big" id="rGo">Take the parcel for DVX</button>
+        <div class="tiny muted" id="spotHint"></div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="made">
+      <h3 style="margin:0">Send this to the recipient</h3>
+      <div class="row" style="align-items:flex-start;margin-top:10px;gap:14px">
+        <img class="qr" id="madeQr" alt="QR code for the tracking link">
+        <div class="grow">
+          <div class="small muted">Order <b id="madeId"></b> for <b id="madeName"></b></div>
+          <div style="font-size:34px;font-weight:800;letter-spacing:6px;margin:6px 0" id="madeCode"></div>
+          <div class="tiny muted">Unlock code. They type it when DVX arrives.</div>
+          <div class="small" style="margin-top:8px;word-break:break-all"><a id="madeLink" target="_blank"></a></div>
+          <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+            <a class="btn green" id="madeWa" target="_blank" rel="noopener">Send on WhatsApp</a>
+            <button class="btn light" id="madeCopy">Copy message</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title" style="margin-top:6px">Gate parcels today</div>
+    <div id="list"></div>
+  </main>
+
+  <script src="/static/js/common.js"></script>
+  <script>
+  'use strict';
+  const G = { lastKey: '', spotsKey: '', state: null, started: false };
+  const ACTIVE = ['queued', 'to_gate', 'at_gate', 'delivering', 'arrived'];
+  const who = document.getElementById('who');
+  who.value = localStorage.getItem('dvx_operator') || '';
+  who.oninput = () => localStorage.setItem('dvx_operator', who.value.trim());
+
+  async function tryPin(pin) {
+    DVX.teamPin = pin;
+    try {
+      await api('/api/team/state', undefined, { team: true });
+      localStorage.setItem('dvx_team_pin', pin);
+      document.getElementById('gate').classList.add('hidden');
+      document.getElementById('app').classList.remove('hidden');
+      if (!G.started) { G.started = true; refresh(); setInterval(refresh, 1000); }
+    } catch (e) {
+      document.getElementById('gate').classList.remove('hidden');
+      if (e.status === 403 && pin) toast('Wrong PIN', true);
+    }
+  }
+
+  function message(o) {
+    return `Hi ${o.name}, a parcel for you is on its way with DVX, the delivery robot. ` +
+      `Track it here: ${o.track_url}  Your unlock code is ${o.code}.`;
+  }
+
+  async function refresh() {
+    let s;
+    try { s = await api('/api/team/state', undefined, { team: true }); } catch (e) { return; }
+    G.state = s;
+    const night = s.shift === 'night';
+    const sp = document.getElementById('shiftPill');
+    sp.className = 'pill ' + (night ? 'bad' : 'ok');
+    sp.textContent = night ? 'Night: gate closed' : 'Day: gate open';
+    document.getElementById('nightNote').classList.toggle('hidden', !night);
+    document.getElementById('newCard').classList.toggle('hidden', night);
+
+    const spotsKey = JSON.stringify(s.spots);
+    if (spotsKey !== G.spotsKey) {
+      G.spotsKey = spotsKey;
+      document.getElementById('rSpot').innerHTML = s.spots.length
+        ? '<option value="">Where should DVX take it?</option>' + s.spots.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
+        : '<option value="">No spots saved yet</option>';
+      document.getElementById('spotHint').textContent = s.spots.length ? '' :
+        'The DVX team saves spots (hostels, offices, tables) on the team page first.';
+    }
+
+    const gateOrders = s.orders.filter(o => o.mode === 'gate' || o.source === 'gate' || o.source === 'partner');
+    const key = JSON.stringify(gateOrders.map(o => [o.id, o.status]));
+    if (key === G.lastKey) return;
+    G.lastKey = key;
+    const waiting = gateOrders.filter(o => o.status === 'at_gate');
+    document.getElementById('ready').classList.toggle('hidden', !waiting.length);
+    document.getElementById('readyList').innerHTML = waiting.map(o => `
+      <div class="order-row">
+        <div class="row between"><span class="id">${esc(o.id)}</span><b>${esc(o.name)}</b></div>
+        <div class="small" style="margin-top:4px">From ${esc(o.store_name)} &middot; to ${esc(o.target.label || 'a pin on the map')}</div>
+        <div style="margin-top:6px">${o.items.map(i => `<div>${i.qty} &times; ${esc(i.name)}</div>`).join('')}</div>
+        <button class="btn green big block" style="margin-top:10px" data-loaded="${esc(o.id)}">Loaded, send DVX</button>
+      </div>`).join('');
+    document.getElementById('list').innerHTML = gateOrders.length ? gateOrders.map(o => `
+      <div class="card" style="margin-bottom:10px">
+        <div class="row between"><span style="font-family:monospace;font-weight:700">${esc(o.id)}</span><span class="pill ${ACTIVE.includes(o.status) ? 'busy' : ''}">${esc(o.status_text)}</span></div>
+        <div class="small" style="margin-top:6px"><b>${esc(o.name)}</b> &middot; ${esc(o.store_name)} &middot; to ${esc(o.target.label || 'pin')}</div>
+        <div class="tiny muted">${o.items.map(i => i.qty + ' x ' + esc(i.name)).join(', ')}</div>
+      </div>`).join('') : '<div class="muted">No gate parcels yet today.</div>';
+    document.querySelectorAll('[data-loaded]').forEach(b => b.onclick = async () => {
+      if (!who.value.trim()) { toast('Type your name first', true); who.focus(); return; }
+      b.disabled = true;
+      try {
+        await api('/api/team/loaded', { id: b.dataset.loaded, by: who.value.trim() }, { team: true });
+        toast('DVX is on its way'); G.lastKey = ''; refresh();
+      } catch (e) { toast(e.message, true); b.disabled = false; }
+    });
+  }
+
+  document.getElementById('rGo').onclick = async () => {
+    const name = document.getElementById('rName').value.trim();
+    const spot = document.getElementById('rSpot').value;
+    if (!who.value.trim()) { toast('Type your name first', true); who.focus(); return; }
+    if (!name) { toast('Who is the parcel for?', true); return; }
+    if (!spot) { toast('Pick where DVX should take it', true); return; }
+    const btn = document.getElementById('rGo');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/team/gate_order', {
+        name, drop: { spot }, by: who.value.trim(),
+        description: document.getElementById('rDesc').value.trim(),
+        from: document.getElementById('rFrom').value.trim(),
+      }, { team: true });
+      const o = r.order;
+      document.getElementById('made').classList.remove('hidden');
+      document.getElementById('madeId').textContent = o.id;
+      document.getElementById('madeName').textContent = o.name;
+      document.getElementById('madeCode').textContent = o.code;
+      const link = document.getElementById('madeLink');
+      link.href = o.track_url; link.textContent = o.track_url;
+      document.getElementById('madeQr').src = '/api/team/qr.svg?text=' + encodeURIComponent(o.track_url);
+      document.getElementById('madeWa').href = 'https://wa.me/?text=' + encodeURIComponent(message(o));
+      document.getElementById('madeCopy').onclick = async () => {
+        try { await navigator.clipboard.writeText(message(o)); toast('Copied'); } catch (e) { toast('Copy did not work on this browser', true); }
+      };
+      ['rName', 'rDesc', 'rFrom'].forEach(id => document.getElementById(id).value = '');
+      G.lastKey = ''; refresh();
+      document.getElementById('made').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { toast(e.message, true); }
+    btn.disabled = false;
+  };
+
+  document.getElementById('pinGo').onclick = () => tryPin(document.getElementById('pinIn').value.trim());
+  document.getElementById('pinIn').onkeydown = e => { if (e.key === 'Enter') document.getElementById('pinGo').click(); };
+  (async () => {
+    try { DVX.config = (await api('/api/config')).config; } catch (e) {}
+    tryPin(DVX.teamPin);
+  })();
+  </script>
+</body>
+</html>

@@ -36,6 +36,8 @@ ros:
   odom_frame: odom
   base_frame: base_footprint
   use_sim_time: false        # true with Gazebo
+  battery_topic: ""          # optional sensor_msgs/BatteryState topic, e.g. /battery_state ("" = not measured)
+  cargo_lock_service: ""     # optional std_srvs/SetBool service: true locks the cargo bay ("" = no lock fitted)
 
 navigation:
   speed_mps: 0.25            # for time estimates when Nav2 gives none (match Nav2's vx_max)
@@ -57,8 +59,21 @@ teleop:
 
 orders:
   default_mode: express      # express: item already on the robot. pickup: robot goes to the store first.
+                             # gate: DVX waits at its base station (Home, by the gate) to be loaded.
   auto_home: true            # where the robot is when the map first appears becomes Home
   open_on_start: true
+  shift: day                 # day, night or auto. Night: only on-campus shops, gate closed.
+  night_start: "21:00"       # used when shift is auto
+  night_end: "06:00"
+
+battery:                     # only used when the robot reports a battery (ros.battery_topic)
+  low_v: 10.5                # below this (3S pack) DVX stops taking new orders
+  low_percent: 20
+
+# Partner apps and shops that may send orders in through /api/partner/orders.
+# Each needs a long random key; send it in the X-Partner-Key header. Empty list: API off.
+#   - {name: Chowdeck, key: "long-random-key", on_campus: false}
+partners: []
 
 # The "Start robot software" button runs these commands (each in bash, from workdir,
 # after the setup line). Use whatever starts SLAM and Nav2 for your robot.
@@ -72,3 +87,4 @@ sim:
   world: nithub             # nithub (NitHub-like co-working floor, approximate) or hall
   speed_mps: 0.35
   lidar_range_m: 8.0
+  battery_v_per_km: 0.8     # simulated battery: volts lost per km driven

@@ -16,6 +16,8 @@ const S = {
 };
 
 const $view = document.getElementById('view');
+const ACTIVE_ST = ['queued', 'to_store', 'at_store', 'to_gate', 'at_gate', 'delivering', 'arrived'];
+function isClosed(id) { return !!(S.pub && (S.pub.closed_stores || []).includes(id)); }
 
 function saveCart() { localStorage.setItem('dvx_cart', JSON.stringify(S.cart)); }
 function saveLoc() { sessionStorage.setItem('dvx_loc', JSON.stringify(S.loc)); }
@@ -79,12 +81,13 @@ function updatePill() {
     else if (p.availability === 'available') { cls += ' ok'; text = 'DVX available'; }
     else if (p.availability === 'busy') { cls += ' busy'; text = 'DVX on a delivery'; }
     else if (p.availability === 'paused') { cls += ' busy'; text = 'DVX paused'; }
+    else if (p.availability === 'charging') { cls += ' busy'; text = 'DVX charging'; }
     else { cls += ' bad'; text = 'DVX offline'; }
   }
   pill.className = cls;
   pill.lastElementChild.textContent = text;
   const tl = document.getElementById('trackLink');
-  const active = S.order && ['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(S.order.status);
+  const active = S.order && ACTIVE_ST.includes(S.order.status);
   tl.classList.toggle('hidden', !active || S.viewName === 'track');
   if (active) tl.href = '#/track/' + S.order.id;
 }
@@ -106,6 +109,7 @@ function renderHome() {
       <div class="tags"><span>${fee} delivery</span><span>Live tracking</span><span>Open 24/7</span></div>
       <div class="bot">${BOT_SVG}</div>
     </div>
+    ${S.pub && S.pub.shift === 'night' ? `<div class="hint" style="margin-top:14px"><span>&#127769;</span><span class="grow">Night shift: campus shops deliver all night. Shops outside the gate open again in the morning.</span></div>` : ''}
     ${S.loc ? `<div class="hint ok" style="margin-top:14px"><span>&#128205;</span><span class="grow">Delivering to <b>${esc(locLabel())}</b></span><a href="#/locate" class="small">Change</a></div>` : ''}
     <div class="search">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -115,10 +119,10 @@ function renderHome() {
     <div class="section-title">${S.category === 'All' ? 'Stores near you' : esc(S.category)}</div>
     <div class="stores">
       ${list.map(s => `
-        <div class="store-card" data-store="${esc(s.id)}">
+        <div class="store-card" data-store="${esc(s.id)}" style="${isClosed(s.id) ? 'opacity:.55' : ''}">
           <div class="banner" style="background:${esc(s.color)}">
             <div class="initials">${esc(initials(s.name))}</div>
-            <div class="badge">DVX delivery</div>
+            <div class="badge">${isClosed(s.id) ? 'Closed tonight' : (s.on_campus ? 'On campus · DVX' : 'DVX delivery')}</div>
           </div>
           <div class="body">
             <h4>${esc(s.name)}</h4>
@@ -162,6 +166,7 @@ function renderStore(id) {
       <div style="opacity:.9;margin-top:4px">${esc(s.tagline)}</div>
       <div class="row" style="margin-top:10px;gap:14px;font-size:14px"><span>&#9733; ${s.rating}</span><span>${s.prep_min} min prep</span><span>Delivered by DVX</span></div>
     </div>
+    ${isClosed(s.id) ? '<div class="hint" style="margin-top:14px"><span>&#127769;</span><span class="grow">This shop is outside the gate and closed at night. Campus shops still deliver with DVX.</span></div>' : ''}
     <div class="card" style="margin-top:14px;padding-top:4px;padding-bottom:4px" id="menu"></div>
   </div>
   <div id="barSlot"></div>`;
@@ -177,6 +182,7 @@ function renderStore(id) {
     document.getElementById('barSlot').innerHTML = cartBar();
     bindCartBar();
     $view.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => {
+      if (isClosed(s.id)) { toast('Closed at night. Try a campus shop.', true); return; }
       const cur = S.cart.store === s.id ? (S.cart.items[b.dataset.inc] || 0) : 0;
       setQty(s.id, b.dataset.inc, cur + 1); drawMenu();
     });
@@ -395,6 +401,8 @@ const STEP_LABELS = {
   queued: 'Order placed',
   to_store: 'DVX is going to the store',
   at_store: 'Loading your order',
+  to_gate: 'DVX is going to the gate',
+  at_gate: 'Loading your parcel at the gate',
   delivering: 'On the way to you',
   arrived: 'DVX has arrived',
   delivered: 'Delivered',
@@ -425,6 +433,7 @@ function drawTrack(o) {
     S.trackKey = key;
     const steps = o.mode === 'pickup'
       ? ['queued', 'to_store', 'at_store', 'delivering', 'arrived', 'delivered']
+      : o.mode === 'gate' ? ['queued', 'to_gate', 'at_gate', 'delivering', 'arrived', 'delivered']
       : ['queued', 'delivering', 'arrived', 'delivered'];
     const idx = steps.indexOf(o.status);
     const ended = o.status === 'failed' || o.status === 'canceled';
@@ -435,6 +444,8 @@ function drawTrack(o) {
       if (o.queue_position > 1) sub = `You are number ${o.queue_position} in line.`;
     }
     if (o.status === 'delivering') sub = 'DVX is driving to your pin. If you move, stay close to it.';
+    if (o.status === 'at_gate') sub = 'Your parcel is being put into DVX at the gate. It leaves in a moment.';
+    if (o.status === 'to_gate') sub = 'DVX is going to the gate to collect your parcel.';
     if (o.status === 'arrived') title = 'DVX is here!';
     if (o.status === 'failed') sub = (o.note || 'DVX could not reach you.') + ' A team member will help you.';
     if (o.status === 'canceled') sub = o.note || '';
@@ -574,7 +585,7 @@ async function start() {
   window.addEventListener('hashchange', route);
   await pollPublic();
   if (S.orderId) await pollOrder(S.orderId);
-  if (!location.hash && S.order && ['queued', 'to_store', 'at_store', 'delivering', 'arrived'].includes(S.order.status)) {
+  if (!location.hash && S.order && ACTIVE_ST.includes(S.order.status)) {
     location.hash = '#/track/' + S.order.id;
   }
   route();
