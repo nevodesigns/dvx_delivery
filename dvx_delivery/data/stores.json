@@ -1,0 +1,113 @@
+[
+  {
+    "id": "mama-ada",
+    "name": "Mama Ada's Kitchen",
+    "category": "Food",
+    "tagline": "Home-style jollof, soups and swallow",
+    "color": "#E4572E",
+    "rating": 4.8,
+    "prep_min": 10,
+    "menu": [
+      {"id": "jollof", "name": "Jollof rice and chicken", "desc": "Smoky party jollof, fried plantain", "price": 2500},
+      {"id": "fried-rice", "name": "Fried rice and turkey", "desc": "With coleslaw", "price": 3000},
+      {"id": "egusi", "name": "Egusi soup and pounded yam", "desc": "Assorted meat", "price": 3200},
+      {"id": "beans", "name": "Beans and dodo", "desc": "Ewa agoyin style", "price": 1500},
+      {"id": "moimoi", "name": "Moi moi", "desc": "With egg and fish", "price": 700}
+    ]
+  },
+  {
+    "id": "suya-spot",
+    "name": "Northside Suya Spot",
+    "category": "Food",
+    "tagline": "Grilled to order, extra yaji",
+    "color": "#A23B23",
+    "rating": 4.7,
+    "prep_min": 8,
+    "menu": [
+      {"id": "beef-suya", "name": "Beef suya", "desc": "Onions, tomato, cabbage", "price": 2000},
+      {"id": "chicken-suya", "name": "Chicken suya", "desc": "Boneless", "price": 2500},
+      {"id": "kilishi", "name": "Kilishi pack", "desc": "Dried spiced beef", "price": 1800},
+      {"id": "masa", "name": "Masa (4 pcs)", "desc": "Rice cakes", "price": 800}
+    ]
+  },
+  {
+    "id": "campus-bites",
+    "name": "Campus Bites",
+    "category": "Snacks",
+    "tagline": "Late night study fuel",
+    "color": "#F2A541",
+    "rating": 4.5,
+    "prep_min": 5,
+    "menu": [
+      {"id": "meatpie", "name": "Meat pie", "desc": "Fresh from the oven", "price": 700},
+      {"id": "shawarma", "name": "Chicken shawarma", "desc": "Double sausage", "price": 3000},
+      {"id": "puff", "name": "Puff puff (10 pcs)", "desc": "Sugar dusted", "price": 500},
+      {"id": "chinchin", "name": "Chin chin", "desc": "Crunchy pack", "price": 600},
+      {"id": "doughnut", "name": "Doughnut", "desc": "Jam filled", "price": 500}
+    ]
+  },
+  {
+    "id": "chill-spot",
+    "name": "Chill Spot Drinks",
+    "category": "Drinks",
+    "tagline": "Cold drinks, smoothies and zobo",
+    "color": "#2E86AB",
+    "rating": 4.6,
+    "prep_min": 3,
+    "menu": [
+      {"id": "zobo", "name": "Zobo (50 cl)", "desc": "Ginger and pineapple", "price": 600},
+      {"id": "chapman", "name": "Chapman", "desc": "Classic", "price": 1200},
+      {"id": "smoothie", "name": "Mango smoothie", "desc": "No added sugar", "price": 1800},
+      {"id": "water", "name": "Bottled water", "desc": "75 cl", "price": 300},
+      {"id": "malt", "name": "Malt drink", "desc": "Chilled can", "price": 700}
+    ]
+  },
+  {
+    "id": "quickmart",
+    "name": "QuickMart Groceries",
+    "category": "Groceries",
+    "tagline": "Provisions to your door",
+    "color": "#3B8B5A",
+    "rating": 4.4,
+    "prep_min": 6,
+    "menu": [
+      {"id": "noodles", "name": "Instant noodles (5 pack)", "desc": "Chicken flavour", "price": 1500},
+      {"id": "bread", "name": "Sliced bread", "desc": "Family loaf", "price": 1300},
+      {"id": "milk", "name": "Powdered milk", "desc": "400 g refill", "price": 2800},
+      {"id": "cereal", "name": "Corn flakes", "desc": "350 g", "price": 2200},
+      {"id": "biscuits", "name": "Biscuits", "desc": "Assorted pack", "price": 900}
+    ]
+  },
+  {
+    "id": "medicare",
+    "name": "MediCare Pharmacy",
+    "category": "Pharmacy",
+    "tagline": "Everyday health, 24/7",
+    "color": "#5D5FEF",
+    "rating": 4.9,
+    "prep_min": 4,
+    "menu": [
+      {"id": "paracetamol", "name": "Paracetamol", "desc": "500 mg, 12 tablets", "price": 400},
+      {"id": "ors", "name": "ORS sachets", "desc": "Pack of 4", "price": 600},
+      {"id": "plasters", "name": "Plasters", "desc": "Box of 20", "price": 800},
+      {"id": "vitc", "name": "Vitamin C", "desc": "1000 mg, 10 tablets", "price": 1500},
+      {"id": "sanitizer", "name": "Hand sanitizer", "desc": "100 ml", "price": 900}
+    ]
+  },
+  {
+    "id": "pageturner",
+    "name": "PageTurner Stationery",
+    "category": "Books",
+    "tagline": "Notes, pens and print outs",
+    "color": "#8E5572",
+    "rating": 4.6,
+    "prep_min": 5,
+    "menu": [
+      {"id": "notebook", "name": "Notebook", "desc": "80 leaves", "price": 700},
+      {"id": "pens", "name": "Pens (pack of 5)", "desc": "Blue and black", "price": 600},
+      {"id": "calculator", "name": "Scientific calculator", "desc": "For exams", "price": 9500},
+      {"id": "highlighter", "name": "Highlighters", "desc": "4 colours", "price": 1200},
+      {"id": "flash", "name": "Flash drive 32 GB", "desc": "USB 3.0", "price": 5000}
+    ]
+  }
+]

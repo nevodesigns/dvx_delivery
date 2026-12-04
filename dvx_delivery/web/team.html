@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>DVX Delivery Team</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner" style="max-width:1500px">
+      <a class="brand" href="/team"><div class="logo">DVX</div><span>DVX <b>Delivery</b> <span class="muted" style="font-weight:600">Team</span></span></a>
+      <div class="grow"></div>
+      <span id="taskPill" class="pill"><span class="dot"></span><span>...</span></span>
+      <a class="btn light sm" href="/store" target="_blank">Store screen</a>
+      <a class="btn light sm" href="/" target="_blank">Customer app</a>
+    </div>
+  </header>
+
+  <div id="gate" class="pin-gate card stack hidden">
+    <h3>Team PIN</h3>
+    <p class="muted small" style="margin:0">The PIN is printed in the terminal where DVX Delivery started.</p>
+    <input class="field" id="pinIn" type="password" inputmode="numeric" placeholder="PIN">
+    <button class="btn block" id="pinGo">Open control panel</button>
+  </div>
+
+  <div id="app" class="team-grid hidden">
+    <div class="map-wrap" id="teamMap">
+      <div class="map-legend">
+        <span><i style="background:#2340d8;border-radius:50%"></i>Robot</span>
+        <span><i style="background:#111827;border-radius:50%"></i>Home</span>
+        <span><i style="background:#d97706;border-radius:50%"></i>Store</span>
+        <span><i style="background:#dc2626;border-radius:50%"></i>Goal</span>
+        <span class="muted">Tap the map to pick a test goal</span>
+      </div>
+      <div id="goBox" class="map-note hidden" style="right:60px;display:flex;align-items:center;gap:10px">
+        <span class="grow" id="goText">Test goal picked</span>
+        <button class="btn sm" id="goBtn">Send robot here</button>
+        <button class="btn light sm" id="goClear">&times;</button>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <button class="stop-btn" id="stopBtn">STOP</button>
+        <div class="small muted" style="margin-top:8px" id="stopHint">Stops the robot at once and pauses deliveries.</div>
+      </div>
+
+      <div class="card">
+        <div class="row between"><h3 style="margin:0">Robot software</h3><span id="stackPill" class="pill">...</span></div>
+        <p class="small muted" style="margin:8px 0 12px">Starts mapping (SLAM) and navigation (Nav2) together. The robot maps as it drives: no setup lap needed, but one slow lap makes the map clearer.</p>
+        <div class="grid2">
+          <button class="btn" id="startStack">Start mapping + navigation</button>
+          <button class="btn light" id="stopStack">Stop</button>
+        </div>
+        <ul class="checks" id="checks" style="margin-top:12px"></ul>
+        <div class="tiny muted" id="cmdType"></div>
+        <details style="margin-top:8px"><summary class="small">Robot software output</summary><div class="logbox" id="stackLog"></div></details>
+      </div>
+
+      <div class="card">
+        <h3>Drive by hand</h3>
+        <div class="joy" id="joy"><div class="knob"></div></div>
+        <div class="tiny muted" style="text-align:center;margin-top:8px" id="joyHint">Drag the blue knob, or use the arrow keys / W A S D.</div>
+        <div class="grid2" style="margin-top:12px">
+          <button class="btn light" id="homeHere">Set home here</button>
+          <button class="btn light" id="storeHere">Set store here</button>
+          <button class="btn light" id="sendHome">Send robot home</button>
+          <button class="btn light" id="saveMap">Save map</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row between">
+          <h3 style="margin:0">Orders</h3>
+          <div class="row"><span class="small muted">Taking orders</span><button class="switch" id="openSw"></button></div>
+        </div>
+        <div class="row between" style="margin-top:12px">
+          <span class="small muted">Delivery mode</span>
+          <div class="seg" id="modeSeg">
+            <button data-mode="express">Express</button>
+            <button data-mode="pickup">Store pickup</button>
+          </div>
+        </div>
+        <div class="tiny muted" style="margin-top:6px">Express: the item is already on the robot. Store pickup: the robot goes to the store spot first.</div>
+        <div id="orders"></div>
+      </div>
+
+      <div class="card">
+        <h3>Customer link</h3>
+        <div class="small muted">Phones must be on the same Wi-Fi as this computer.</div>
+        <div class="row" style="align-items:flex-start;margin-top:10px">
+          <img class="qr" id="qr" alt="QR code for the customer app">
+          <div class="grow small" id="urls"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>App log</h3>
+        <div class="logbox" id="appLog"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/map.js"></script>
+  <script src="/static/js/team.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Settings for the DVX UGV (adedayofagey/delivery-ugv, mbp-restructure branch).
+# Start with:  ros2 run dvx_delivery server --config <path to this file>
+# Only what differs from the defaults is here; see dvx_delivery/data/dvx_delivery.yaml for all settings.
+
+team_pin: "2468"            # change before the event
+
+ros:
+  base_frame: base_footprint
+  cmd_vel_topic: /cmd_vel    # diff_drive_controller input; type is detected (TwistStamped on Jazzy)
+
+navigation:
+  speed_mps: 0.25            # Nav2 vx_max in dvx_ugv_nav2.yaml
+
+stack:
+  # The laptop runs SLAM + Nav2. The Pi runs real_robot.launch.py itself (wheels, lidar).
+  setup: source ~/dvx_ugv_ws/install/setup.bash
+  start:
+    - ros2 launch dvx_ugv_bringup slam_nav.launch.py rviz:=false

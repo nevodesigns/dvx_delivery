@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DVX Delivery Store</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="/store"><div class="logo">DVX</div><span>DVX <b>Delivery</b> <span class="muted" style="font-weight:600">Store</span></span></a>
+      <div class="grow"></div>
+      <span id="modePill" class="pill">...</span>
+    </div>
+  </header>
+
+  <div id="gate" class="pin-gate card stack hidden">
+    <h3>Team PIN</h3>
+    <input class="field" id="pinIn" type="password" inputmode="numeric" placeholder="PIN">
+    <button class="btn block" id="pinGo">Open store screen</button>
+  </div>
+
+  <main class="page stack hidden" id="app">
+    <div class="card hidden" id="ready">
+      <div class="status-big">DVX is here for an order</div>
+      <div class="muted" style="margin-top:6px">Put the items in the cargo bay, close it, then send the robot.</div>
+      <div id="readyList"></div>
+    </div>
+    <div class="section-title" style="margin-top:6px">Incoming orders</div>
+    <div id="list"></div>
+  </main>
+
+  <script src="/static/js/common.js"></script>
+  <script>
+  'use strict';
+  let lastKey = '';
+  const ACTIVE = ['queued', 'to_store', 'at_store', 'delivering', 'arrived'];
+
+  async function tryPin(pin) {
+    DVX.teamPin = pin;
+    try {
+      await api('/api/team/state', undefined, { team: true });
+      localStorage.setItem('dvx_team_pin', pin);
+      document.getElementById('gate').classList.add('hidden');
+      document.getElementById('app').classList.remove('hidden');
+      refresh();
+      setInterval(refresh, 1000);
+    } catch (e) {
+      document.getElementById('gate').classList.remove('hidden');
+      if (e.status === 403 && pin) toast('Wrong PIN', true);
+    }
+  }
+
+  async function refresh() {
+    let s;
+    try { s = await api('/api/team/state', undefined, { team: true }); }
+    catch (e) { return; }
+    const mp = document.getElementById('modePill');
+    mp.className = 'pill ' + (s.mode === 'pickup' ? 'ok' : 'blue');
+    mp.textContent = s.mode === 'pickup' ? 'Store pickup on' : 'Express mode (items preloaded)';
+    const orders = s.orders.filter(o => ACTIVE.includes(o.status));
+    const key = JSON.stringify(orders.map(o => [o.id, o.status]));
+    if (key === lastKey) return;
+    lastKey = key;
+    const waiting = orders.filter(o => o.status === 'at_store');
+    document.getElementById('ready').classList.toggle('hidden', !waiting.length);
+    document.getElementById('readyList').innerHTML = waiting.map(o => `
+      <div class="order-row">
+        <div class="row between"><span class="id">${esc(o.id)}</span><b>${esc(o.name)}</b></div>
+        <div style="margin-top:6px">${o.items.map(i => `<div>${i.qty} &times; ${esc(i.name)}</div>`).join('')}</div>
+        <button class="btn green big block" style="margin-top:10px" data-loaded="${esc(o.id)}">Loaded, send DVX</button>
+      </div>`).join('');
+    document.getElementById('list').innerHTML = orders.length ? orders.map(o => `
+      <div class="card" style="margin-bottom:10px">
+        <div class="row between"><span class="id" style="font-family:monospace;font-weight:700">${esc(o.id)}</span><span class="pill">${esc(o.status_text)}</span></div>
+        <div class="small" style="margin-top:6px"><b>${esc(o.name)}</b> &middot; ${esc(o.store_name)}</div>
+        <div class="small muted">${o.items.map(i => i.qty + ' x ' + esc(i.name)).join(', ')}</div>
+      </div>`).join('') : '<div class="muted">No orders right now.</div>';
+    document.querySelectorAll('[data-loaded]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api('/api/team/loaded', { id: b.dataset.loaded }, { team: true }); toast('DVX is on its way'); lastKey = ''; refresh(); }
+      catch (e) { toast(e.message, true); b.disabled = false; }
+    });
+  }
+
+  document.getElementById('pinGo').onclick = () => tryPin(document.getElementById('pinIn').value.trim());
+  document.getElementById('pinIn').onkeydown = e => { if (e.key === 'Enter') document.getElementById('pinGo').click(); };
+  (async () => {
+    try { DVX.config = (await api('/api/config')).config; } catch (e) {}
+    tryPin(DVX.teamPin);
+  })();
+  </script>
+</body>
+</html>

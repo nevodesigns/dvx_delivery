@@ -1,0 +1,68 @@
+# DVX Delivery settings. These are the defaults. To change them, copy this file, edit
+# your copy and start the app with --config your_copy.yaml. Only the values you put in
+# your copy change; everything else stays as below.
+
+app_name: DVX Delivery
+robot_name: DVX
+
+# ros: the real robot (or Gazebo) through ROS 2.  sim: a simulated robot, no ROS needed.
+backend: ros
+
+http:
+  host: 0.0.0.0        # 0.0.0.0 lets phones on the same Wi-Fi open the app
+  port: 8000
+
+# PIN for the team control page (/team). Change it before the event.
+team_pin: "2468"
+
+currency: "₦"
+delivery_fee: 250       # DVX robot fee shown at checkout
+rider_fee: 1500         # the motorbike option (shown disabled: not allowed past the gate)
+
+stores_file: ""         # empty: the built-in demo stores (data/stores.json)
+maps_dir: ~/dvx_delivery_maps
+
+ros:
+  map_topic: /map
+  map_qos: transient_local   # transient_local (slam_toolbox, map_server) or volatile
+  scan_topic: /scan
+  odom_topic: /odom
+  plan_topic: /plan
+  cmd_vel_topic: /cmd_vel
+  cmd_vel_type: auto         # auto, Twist or TwistStamped. auto asks ROS what the robot listens for.
+  nav_action: navigate_to_pose
+  map_frame: map
+  odom_frame: odom
+  base_frame: base_footprint
+  use_sim_time: false        # true with Gazebo
+
+navigation:
+  speed_mps: 0.25            # for time estimates when Nav2 gives none (match Nav2's vx_max)
+  goal_clearance_m: 0.35     # how far from obstacles a goal must be
+  snap_radius_m: 1.5         # a pin on an obstacle moves to open floor within this distance
+  edge_margin_m: 0.5         # when exploring, how far inside the map edge to aim
+  close_enough_m: 1.2        # if the exact spot cannot be reached, within this counts as arrived
+  replan_period_s: 2.0       # how often the target is re-checked as the map grows
+  max_retries: 3
+  timeout_s: 300
+
+teleop:
+  max_linear: 0.2            # m/s for the on-screen joystick
+  max_angular: 1.0           # rad/s
+
+orders:
+  default_mode: express      # express: item already on the robot. pickup: robot goes to the store first.
+  auto_home: true            # where the robot is when the map first appears becomes Home
+  open_on_start: true
+
+# The "Start robot software" button runs these commands (each in bash, from workdir,
+# after the setup line). Use whatever starts SLAM and Nav2 for your robot.
+stack:
+  setup: ""                  # e.g. source ~/dvx_ugv_ws/install/setup.bash
+  workdir: "~"
+  start:
+    - ros2 launch dvx_ugv_bringup slam_nav.launch.py rviz:=false
+
+sim:
+  speed_mps: 0.35
+  lidar_range_m: 8.0
