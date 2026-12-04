@@ -5,6 +5,7 @@
 ros:
   base_frame: base_footprint
   cmd_vel_topic: /cmd_vel    # diff_drive_controller input; type is detected (TwistStamped on Jazzy)
+  nav_twist_topic: /cmd_vel_nav_twist   # Nav2's output when the laptop runs Humble (relayed to the robot)
 
 navigation:
   speed_mps: 0.25            # Nav2 vx_max in dvx_ugv_nav2.yaml
@@ -13,4 +14,5 @@ stack:
   # The laptop runs SLAM + Nav2. The Pi runs real_robot.launch.py itself (wheels, lidar).
   setup: source ~/dvx_ugv_ws/install/setup.bash
   start:
-    - ros2 launch dvx_ugv_bringup slam_nav.launch.py rviz:=false
+    # Through the relay launch: on Humble it lets Nav2 drive the Jazzy robot (see ros.nav_twist_topic).
+    - ros2 launch dvx_delivery nav_twist_relay.launch.py package:=dvx_ugv_bringup file:=slam_nav.launch.py rviz:=false

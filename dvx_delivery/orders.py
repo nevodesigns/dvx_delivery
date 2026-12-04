@@ -322,6 +322,8 @@ class Orders:
     def set_hold(self, held):
         with self.lock:
             self.held = bool(held)
+        if hasattr(self.driver, 'block_nav'):
+            self.driver.block_nav = bool(held)
         if held:
             self.driver.stop_motion()
         self.log('STOP pressed: robot holding' if held else 'Resumed')

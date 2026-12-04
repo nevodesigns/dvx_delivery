@@ -31,6 +31,8 @@ ros:
   plan_topic: /plan
   cmd_vel_topic: /cmd_vel
   cmd_vel_type: auto         # auto, Twist or TwistStamped. auto asks ROS what the robot listens for.
+  nav_twist_topic: ""        # Humble Nav2 with a TwistStamped robot: Nav2's Twist output, relayed to cmd_vel
+                             # (start Nav2 with launch/nav_twist_relay.launch.py)
   nav_action: navigate_to_pose
   map_frame: map
   odom_frame: odom

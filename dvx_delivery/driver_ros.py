@@ -87,6 +87,12 @@ class RosDriver:
             from sensor_msgs.msg import BatteryState
             n.create_subscription(BatteryState, cfg['battery_topic'], self._on_battery,
                                   qos_profile_sensor_data, callback_group=self.cb)
+        # Nav2 on Humble sends Twist; a Jazzy robot wants TwistStamped. When nav_twist_topic is
+        # set, Nav2's output is renamed to it (launch/nav_twist_relay.launch.py) and relayed here.
+        self.block_nav = False
+        if cfg.get('nav_twist_topic'):
+            n.create_subscription(Twist, cfg['nav_twist_topic'], self._on_nav_twist, 10,
+                                  callback_group=self.cb)
         self._lock_client = None
         if cfg.get('cargo_lock_service'):
             try:
@@ -105,12 +111,26 @@ class RosDriver:
         self._spin_thread.start()
 
     def _spin(self):
-        try:
-            self.executor.spin()
-        except Exception as e:  # shutdown races
-            self.log('ROS executor stopped: %s' % e)
+        # Keep spinning if a callback raises: one error must not cut off the robot.
+        while rclpy.ok():
+            try:
+                self.executor.spin()
+                return
+            except Exception as e:
+                if not rclpy.ok():
+                    return
+                self.log('ROS callback error (still running): %s' % e)
+                time.sleep(0.2)
 
     # ---- subscriptions
+    def _on_nav_twist(self, msg):
+        try:
+            if self.block_nav or time.time() - self._teleop[2] < 0.4:
+                return                  # STOP, or the joystick is in use: it wins
+            self._publish_cmd(msg.linear.x, msg.angular.z)
+        except Exception as e:
+            self.log('Nav2 relay error: %s' % e)
+
     def _on_battery(self, msg):
         v = msg.voltage if math.isfinite(msg.voltage) and msg.voltage > 0 else None
         p = msg.percentage
@@ -275,10 +295,14 @@ class RosDriver:
 
     # ---- manual driving
     def _cmd_publisher(self):
-        """Publisher of the type the robot listens for, checked every 2 s."""
-        now = time.time()
-        if self._cmd_pub is not None and now - self._cmd_checked < 2.0:
+        """Publisher of the type the robot listens for. Chosen once, then never changed:
+        switching the type of a topic in a running node fails (and a robot that briefly drops
+        off the network must not make it switch). None until the robot is seen listening."""
+        if self._cmd_pub is not None:
             return self._cmd_pub
+        now = time.time()
+        if now - self._cmd_checked < 1.0:
+            return None
         self._cmd_checked = now
         want = self.cfg.get('cmd_vel_type', 'auto')
         if want in ('Twist', 'TwistStamped'):
@@ -295,20 +319,21 @@ class RosDriver:
             elif TWIST in kinds:
                 kind = TWIST
             else:
-                # Nobody listening yet: guess from the distro (Humble used plain Twist).
-                kind = TWIST if os.environ.get('ROS_DISTRO', '') in ('humble', 'iron', 'foxy') \
-                    else TWIST_STAMPED
-        if kind != self._cmd_type:
-            if self._cmd_pub is not None:
-                self.node.destroy_publisher(self._cmd_pub)
-            msg_type = TwistStamped if kind == TWIST_STAMPED else Twist
-            self._cmd_pub = self.node.create_publisher(msg_type, self.cfg['cmd_vel_topic'], 10)
-            self._cmd_type = kind
-            self.log('Manual driving publishes %s on %s' % (kind, self.cfg['cmd_vel_topic']))
+                if not getattr(self, '_warned_no_listener', False):
+                    self._warned_no_listener = True
+                    self.log('Nothing listens on %s yet: is the robot software running?' %
+                             self.cfg['cmd_vel_topic'])
+                return None
+        msg_type = TwistStamped if kind == TWIST_STAMPED else Twist
+        self._cmd_pub = self.node.create_publisher(msg_type, self.cfg['cmd_vel_topic'], 10)
+        self._cmd_type = kind
+        self.log('Driving commands go out as %s on %s' % (kind, self.cfg['cmd_vel_topic']))
         return self._cmd_pub
 
     def _publish_cmd(self, v, w):
         pub = self._cmd_publisher()
+        if pub is None:
+            return
         if self._cmd_type == TWIST_STAMPED:
             msg = TwistStamped()
             msg.header.stamp = self.node.get_clock().now().to_msg()
@@ -322,6 +347,12 @@ class RosDriver:
         pub.publish(msg)
 
     def _teleop_tick(self):
+        try:
+            self._teleop_step()
+        except Exception as e:      # never let one bad tick stop all of ROS
+            self.log('Manual driving error: %s' % e)
+
+    def _teleop_step(self):
         v, w, stamp = self._teleop
         if time.time() - stamp < 0.4:
             self._publish_cmd(v, w)
