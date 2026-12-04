@@ -161,6 +161,10 @@ The same worlds are in `worlds/` as Gazebo (Harmonic) SDF files. Open one with
 
 ## Event day checklist
 
+How the robot, laptop, app and phones connect, who runs what, and the start-up order:
+[docs/SYSTEM.md](docs/SYSTEM.md).
+
+
 For the DVX UGV: the Pi runs `real_robot.launch.py` (wheels, lidar, TF); one laptop runs
 SLAM, Nav2 and this app. Workspace on the laptop: `~/dvx_ugv_ws/src` holds
 `delivery-ugv` (branch `mbp-restructure`) and `dvx_delivery`. `scripts/event.sh` does the
