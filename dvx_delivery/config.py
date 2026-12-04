@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import secrets
 
 import yaml
 
@@ -26,7 +27,32 @@ def load(path=None):
     if path:
         with open(os.path.expanduser(path)) as f:
             _merge(cfg, yaml.safe_load(f) or {})
+    cfg['team_pin'] = team_pin(cfg)
     return cfg
+
+
+def team_pin(cfg):
+    """The team page PIN: DVX_TEAM_PIN, else team_pin from the settings, else a random one
+    made on first start and kept in maps_dir/team_pin.txt (so it stays the same)."""
+    pin = os.environ.get('DVX_TEAM_PIN') or str(cfg.get('team_pin') or '').strip()
+    if pin:
+        return pin
+    path = os.path.join(os.path.expanduser(cfg.get('maps_dir') or '~/dvx_delivery_maps'),
+                        'team_pin.txt')
+    try:
+        with open(path) as f:
+            pin = f.read().strip()
+    except OSError:
+        pin = ''
+    if not pin:
+        pin = '%04d' % secrets.randbelow(10000)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as f:
+                f.write(pin + '\n')
+        except OSError:
+            pass
+    return pin
 
 
 def load_stores(cfg):

@@ -12,8 +12,9 @@ http:
   host: 0.0.0.0        # 0.0.0.0 lets phones on the same Wi-Fi open the app
   port: 8000
 
-# PIN for the team control page (/team). Change it before the event.
-team_pin: "2468"
+# PIN for the team control page (/team). Empty: a random PIN is made on the first start,
+# kept in maps_dir/team_pin.txt and printed in the terminal. DVX_TEAM_PIN overrides it.
+team_pin: ""
 
 currency: "₦"
 delivery_fee: 250       # DVX robot fee shown at checkout

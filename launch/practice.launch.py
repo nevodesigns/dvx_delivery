@@ -3,7 +3,7 @@
     ros2 launch dvx_delivery practice.launch.py                  # NitHub-like world
     ros2 launch dvx_delivery practice.launch.py world:=hall rviz:=true
 
-Then open http://localhost:8000/team (PIN 2468) and http://localhost:8000/ on a phone.
+Then open http://localhost:8000/team (PIN printed in the terminal) and http://localhost:8000/ on a phone.
 Nav2 and slam_toolbox settings: the installed defaults of your ROS 2 version, with
 config/practice_nav2.yaml and config/practice_slam.yaml on top (as the DVX UGV does).
 """

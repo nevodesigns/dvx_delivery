@@ -2,8 +2,6 @@
 # Start with:  ros2 run dvx_delivery server --config <path to this file>
 # Only what differs from the defaults is here; see dvx_delivery/data/dvx_delivery.yaml for all settings.
 
-team_pin: "2468"            # change before the event
-
 ros:
   base_frame: base_footprint
   cmd_vel_topic: /cmd_vel    # diff_drive_controller input; type is detected (TwistStamped on Jazzy)

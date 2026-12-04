@@ -167,7 +167,8 @@ The same worlds are in `worlds/` as Gazebo (Harmonic) SDF files. Open one with
 3. Mark the start spot on the floor with tape. That spot becomes Home.
 4. Start the robot, open the team page, press **Start mapping + navigation**.
 5. Optional: drive one slow lap with the joystick so the map is clearer for customers.
-6. Change the team PIN (`team_pin` in your settings file).
+6. Note the team PIN printed in the terminal (random on first start, then kept; set
+   `DVX_TEAM_PIN` to choose one).
 7. Save a spot at each table (drive DVX beside it, type a name, "Save at robot"), print
    the codes and tape them down.
 8. Show the QR code. Judges order on their own phones: scan the table code, or pick a spot.
